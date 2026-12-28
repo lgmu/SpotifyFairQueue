@@ -1,0 +1,149 @@
+import { sameRecording, requestConflict } from "./tracks.js";
+import { randomUUID } from "node:crypto";
+export function check(ok, msg) {
+  if (!ok) throw Object.assign(new Error(msg), { statusCode: 400 });
+}
+export function label(value, max = 32) {
+  check(
+    typeof value === "string" && value.trim() && value.length <= max,
+    "Enter a name of up to " + max + " characters.",
+  );
+  return value.trim();
+}
+export function trackId(link) {
+  const match =
+    typeof link === "string" &&
+    link
+      .trim()
+      .match(
+        /^(?:spotify:track:|https:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?track\/)([a-zA-Z0-9]{22})(?:[?#].*)?$/,
+      );
+  check(match, "Paste a Spotify track link or track URI.");
+  return match[1];
+}
+export function party(name) {
+  return {
+    name: label(name),
+    open: true,
+    people: [],
+    pending: [],
+    locked: null,
+    current: null,
+    history: [],
+    turns: [],
+    last: null,
+    settings: {
+      fair: true,
+      limit: 15,
+      explicit: true,
+      minutes: 10,
+      duplicates: true,
+      cooldown: 60,
+    },
+  };
+}
+export function join(p, name) {
+  name = label(name, 22);
+  check(p.open, "Joining is closed.");
+  check(
+    !p.people.some((u) => u.name.toLowerCase() === name.toLowerCase()),
+    "That name is already taken.",
+  );
+  const user = { id: randomUUID(), name, color: p.people.length % 8 };
+  p.people.push(user);
+  return user;
+}
+export function lastPlayed(p, track) {
+  return p.history.find((t) => sameRecording(t, track))?.ended;
+}
+export function add(p, user, track) {
+  const s = p.settings;
+  check(
+    p.pending.filter((t) => t.by === user).length +
+      Number(p.locked?.by === user) <
+      s.limit,
+    "Your queue is full.",
+  );
+  check(s.explicit || !track.explicit, "Explicit tracks are off.");
+  check(
+    track.ms > 0 && track.ms <= s.minutes * 60000,
+    "Track exceeds the duration limit.",
+  );
+  const reason = requestConflict(p, track, lastPlayed(p, track), order);
+  if (reason)
+    throw Object.assign(new Error(reason), { statusCode: 400, songConflict: true });
+  const key = randomUUID();
+  p.pending.push({ ...track, key, by: user });
+  return key;
+}
+// Consume one turn in a copy for previews, in the real party only on commitment.
+function take(p) {
+  if (!p.pending.length) return null;
+  const available = p.pending.filter((t) => t.by !== p.last);
+  const pool = available.length ? available : p.pending;
+  if (!pool.some((t) => !p.turns.includes(t.by))) p.turns = [];
+  const track = p.settings.fair
+    ? pool.find((t) => !p.turns.includes(t.by))
+    : p.pending[0];
+  p.pending.splice(p.pending.indexOf(track), 1);
+  p.last = track.by;
+  if (!p.turns.includes(track.by)) p.turns.push(track.by);
+  return track;
+}
+export function order(p) {
+  const copy = { ...p, pending: [...p.pending], turns: [...p.turns] };
+  return p.pending.map(() => take(copy));
+}
+export function commit(p) {
+  if (!p.locked) p.locked = take(p);
+  return p.locked;
+}
+// Retain the turn state so the host can undo a reservation.
+export function reserve(p) {
+  if (p.locked || !p.pending.length) return;
+  const next = take({ ...p, pending: [...p.pending], turns: [...p.turns] });
+  check(
+    next.id !== p.current?.id,
+    "Next request repeats the current track. Wait for a transition.",
+  );
+  p.beforeLock = {
+    last: p.last,
+    turns: [...p.turns],
+    index: p.pending.indexOf(next),
+  };
+  commit(p);
+}
+export function release(p) {
+  check(p.locked && p.beforeLock, "No reservation.");
+  const { turns, last, index } = p.beforeLock;
+  p.turns = turns;
+  p.last = last;
+  p.pending.splice(index, 0, p.locked);
+  p.locked = null;
+  p.delivery = null;
+}
+export function transition(p, track, reason = "played") {
+  if (p.current) p.history.unshift({ ...p.current, ended: Date.now(), reason });
+  p.current = track;
+  if (track && track.key === p.locked?.key) p.locked = null;
+}
+export function edit(p, key, action, user, host, target) {
+  const i = p.pending.findIndex((t) => t.key === key);
+  check(i !== -1, "This request is already locked or gone.");
+  const owner = p.pending[i].by;
+  check(host || owner === user, "Only edit your own requests.");
+  if (action === "remove") return p.pending.splice(i, 1);
+  const indices = p.pending.flatMap((t, n) => (t.by === owner ? [n] : []));
+  // Move within this participant's slots. Never change another person's turn.
+  const songs = indices.map((n) => p.pending[n]);
+  const from = indices.indexOf(i);
+  const to =
+    action === "move"
+      ? songs.findIndex((t) => t.key === target)
+      : from + (action === "up" ? -1 : 1);
+  check(to >= 0 && to < songs.length, "Choose another unlocked song of yours.");
+  songs.splice(to, 0, songs.splice(from, 1)[0]);
+  indices.forEach((slot, n) => {
+    p.pending[slot] = songs[n];
+  });
+}

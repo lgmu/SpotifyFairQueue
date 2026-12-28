@@ -1,0 +1,19 @@
+{
+  "name": "spotify-fairqueue",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "demo": "npm start -- --demo",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "qrcode": "^1.5.4"
+  }
+}

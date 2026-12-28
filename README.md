@@ -1,0 +1,102 @@
+# SpotifyFairQueue
+
+**Only the host needs Spotify Premium.** Guests can search for music and queue songs in their browser without a Spotify account or the Spotify app. To join, they connect to the host’s Wi-Fi and scan a QR code or open the guest address in their browser. They’ll see the active party and can join with a nickname.
+
+FairQueue gives everyone a turn by default. The host runs FairQueue on a computer with Node.js 24 or newer and chooses one Spotify device to play the music for the room.
+
+Inspired by [FairQueue for Spotify Jam](https://github.com/CloudCorpRecords/fairqueue) by Rene Turcios.
+
+**AI disclosure** — Spotify FairQueue was created with GPT 6.3 Astra.
+
+## Try it without Spotify
+
+Use Node.js 24 or newer. From the project directory run
+
+```sh
+npm ci
+npm run demo
+```
+
+1. Open the [host dashboard](http://127.0.0.1:27173/host) on the host computer.
+2. Open the [room display](http://127.0.0.1:27173/display) on the host computer. For a shared view, move the window to a second screen and select **Fullscreen**. Use the QR button and the participant count in the display header to show or hide the invitation and people list independently.
+3. Scan the QR code or open the address shown below it. On the host computer, click **Join from this computer**. Use a separate browser profile for each participant.
+4. Enter a nickname and select **Join party**. Open **Add song** and choose an available demo track. Check **Only my songs** to filter the queue and history. Skip a track from the host dashboard to see all three views update.
+
+Demo mode is silent. It uses fictional tracks, original vector covers, simulated progress and occasional automatic requests. Click **Auto requests on** to stop simulated submissions. Demo data lives in memory and resets when you restart. Stop the server with Ctrl+C before switching modes.
+
+## Play through your Spotify account
+
+On the host computer, run `npm ci` in the project directory if you skipped the demo setup. Sign in to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) with the host’s Premium account and create a Personal app with Web API access.
+
+1. Add this exact redirect URI in the Developer Dashboard under your app’s settings and save it.
+
+   `http://127.0.0.1:27173/auth/spotify/callback`
+
+2. Copy `.env.example` to `.env` once and edit `.env` to set `SPOTIFY_CLIENT_ID` to your app's client ID. OAuth uses PKCE. No client secret is needed. Start the server from the project directory.
+
+   ```sh
+   npm start
+   ```
+
+3. Open [Host](http://127.0.0.1:27173/host) using the explicit loopback address. On first use, choose **Log in to Spotify** and grant access.
+4. Start a song in Spotify on the desired device. Private Session is optional and detected automatically. Clear any unwanted songs from Spotify’s manual queue so they don’t play ahead of guest requests.
+5. Click **Choose playback device**, select the active device, name the party and click **Start party**. FairQueue submits one request at a time to Spotify’s queue.
+6. Have a guest scan the QR code or visit the displayed address. Ask them to choose a nickname and select **Join party**. In **Add song**, type at least three characters of a title or artist. The search starts after a 550 ms pause. Press **Search** for an immediate lookup or a two-character query. Choose **+** beside a result to queue it. Alternatively, in Spotify choose **Share → Copy link** on a track, paste the link in the same field and press **Search** to preview it. Standard open.spotify.com track links and spotify:track URIs are supported. Shortened links, albums and playlist links are unsupported.
+7. For a first live check, have two guests request different songs. Once the first request is locked, skip the original song from the host dashboard. Check that the first request plays with the correct guest’s name and that the second request becomes locked. Try pausing and resuming, then let the first request finish to check the transition.
+
+Spotify authorization covers playback state, currently playing, playback control, creating private playlists for exports, and reading and changing the host’s Liked Songs. The host’s Now Playing heart checks each new song and toggles its saved status. Guests can’t access the host’s library or stream audio through FairQueue. Follow [Spotify's personal app access rules](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers) and [developer policy](https://developer.spotify.com/policy). Use on a trusted private network for personal listening.
+
+## Staying signed in
+
+After you log in, FairQueue encrypts the Spotify refresh token and selected device ID in `data/spotify-login.enc` using Node’s built-in AES-256-GCM support. The short-lived access token stays in memory. Ending a party keeps the host signed in.
+
+When the server restarts, it reconnects to Spotify and restores the last selected device if available. It won’t transfer playback automatically. If you’re playing music on another device, select it on the dashboard.
+
+- **Key storage** — FairQueue generates a random key in `.spotify-fairqueue/login.key` under the account’s home directory. Keep this key private and separate from backups of `data/`. Anyone who can read both files can recover the login.
+- **Containers and services** — Set `FAIRQUEUE_KEY_FILE` in `.env` to a persistent file path outside `data/` if the server has no persistent home directory. The server needs write access to create the key on first login and read access afterward. Persist the data directory too.
+- **Recovery** — If the host is offline, reconnect and choose **Retry saved login**. If the key is lost or the Spotify client ID changes, log in again.
+- **Sign out** — Use **Settings → Disconnect Spotify** to delete the encrypted login. The key stays in place for future logins.
+- Spotify can require a [new login](https://developer.spotify.com/personal/documentation/web-api/concepts/refresh-tokens) when authorization expires or is revoked.
+
+## Live search
+
+FairQueue caches up to 100 searches across the room for up to five minutes and runs up to two Spotify searches at a time. Playback controls run separately. Typing can trigger up to 40 uncached searches per minute across the room. Pressing **Search** bypasses this local limit. Spotify’s rate limits still apply. The app respects the server’s retry delay and never retries a search on its own.
+
+## During the party
+
+**Next from FairQueue** shows guest requests. Below it, **Next from Spotify** shows up to five other upcoming songs from the active device when available, including during Private Session. The room can see this read-only preview even while requests are queued. Previewing a song takes no turn and adds nothing to history or exports.
+
+- **Automatic fair rotation** gives priority to guests who haven’t had a turn in the current round. It preserves each guest’s song order and avoids consecutive turns whenever another guest has a pending request. New guests can enter the current round. A locked song counts as a turn. With rotation off, FairQueue takes the first pending request. Positions and wait times can change.
+- **Reordering** works in the full queue and in **Only my songs**. Drag a six-dot handle to another one of your slots, tap the handle to choose a position, or focus it and use the up and down arrow keys. Locked requests stay put.
+- **Host settings** default to 15 requests per person including the locked song, a 10-minute track limit and a 60-minute repeat cooldown. Fair rotation and duplicate protection start enabled. Explicit tracks are allowed. The host can change these settings during the party. Use **Lock joins** to stop new people entering. Removing a participant clears their pending requests. Anyone who can reach the server can rejoin under another name while joins are open.
+- **Spotify queue** holds at most one outstanding FairQueue submission in normal operation. Spotify's [queue endpoint](https://developer.spotify.com/personal/documentation/web-api/reference/add-to-queue) cannot undo it. Clearing requests or ending the party leaves that song in Spotify. When requests run out, what plays next depends on Spotify’s queue and playback settings.
+- **Playback controls** refresh after Spotify has had time to apply a command. If Spotify refuses an action, check its reported reason and verify that the selected device is active. FairQueue never automatically repeats a skip.
+- **Private Session** is detected automatically on the selected active Spotify device. FairQueue reads the current song from Spotify’s queue when the player hides it. The song is still visible to guests and on the display. The host gets a single Play/Pause button. When Spotify hides playback status, FairQueue uses the available controls and the last accepted command to decide what to try. If neither gives a clue, it tries Pause first. After a 403 it tries the opposite command once if the same active device allows it. Progress and wait estimates disappear because Spotify can hide playback timing and pause status. FairQueue can reserve the next song even while paused. FairQueue uses track IDs and recording metadata to detect changes, so consecutive repeats can be missed and skips made outside FairQueue may count as completed songs.
+- **Recovery** uses periodic playback checks. If Spotify changes devices, reselect the active one. If a submission times out or Spotify's queue changes, inspect Spotify's manual queue and use **Check reservation**. Keep the lock if the song is there. Release only if missing, since this can resubmit the track. Transitions between polls, identical track IDs and manual seeks can make attribution and skip detection approximate.
+- **History** shows tracks FairQueue recorded as completed, newest first, including repeats and songs started outside FairQueue. Detected skips are hidden but still count toward the repeat cooldown.
+- **Settings → Save as playlist** creates a new private playlist named after the party each time. It includes only completed FairQueue requests in first-play order, once per Spotify track ID. Spotify autoplay, skips and the current song stay out of the export.
+- On the host dashboard, **Clear queue** removes unlocked requests. **End session** offers to save a playlist if Spotify is connected and at least one request has finished. If saving fails, the session stays open. With Spotify connected, **Export last party** remains available for a session with completed requests until you start a new one.
+- **Restart** preserves the live room, full session history and pending requests in `data/fairqueue.sqlite`. Guest identity uses a 24-hour browser cookie. Stopping the server and removing the database clears party data and leaves the saved Spotify login intact.
+
+## Host and network setup
+
+Keep the host computer awake during a party. Allow incoming Node.js connections on your private network if your firewall prompts you. The server listens on all IPv4 interfaces, using port 27173 by default. Host controls require a loopback connection and a local session cookie. FairQueue hosts one party at a time. The guest URL and QR code stay the same as long as the host’s LAN address and port stay the same. Anyone who can reach the server can see the active party’s name, participant count and whether joining is open. Guests need to join to see the queue and history. LAN traffic is plain HTTP. Keep the port off the public internet.
+
+If the phone cannot join, check that it is on the same Wi-Fi and that client isolation is off. Compare the printed address to the host computer’s Wi-Fi IPv4 address. Set `LAN_IP` in `.env` and restart if a VPN or another interface was selected. If you change `PORT`, use the new port in the host and display URLs. FairQueue uses that port in its [loopback redirect URI](https://developer.spotify.com/personal/documentation/web-api/concepts/redirect_uri) automatically.
+
+## Development
+
+```sh
+npm test
+```
+
+The tests use Node's test runner, Fastify injection and simulated Spotify responses. They do not require credentials or change real playback.
+
+- `src/party.js` handles requests, rotation, reservations and history.
+- `src/search.js` shares searches, caches results and limits automatic requests.
+- `src/tracks.js` matches requests to Spotify recordings.
+- `src/credentials.js` encrypts and restores the host login separately from the party database.
+- `src/spotify.js` handles PKCE, tokens, devices, playback polling, reservations and export.
+- `src/server.js` serves the UI, serializes actions, persists the live room as a SQLite snapshot and sends updates over Server-Sent Events.
+- `src/demo.js` supplies the simulated party.
+- `public/` contains the three browser views. No frontend build is required.

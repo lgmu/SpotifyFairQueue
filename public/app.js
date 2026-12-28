@@ -1332,6 +1332,22 @@ async function clicked(a, id, buttonEl) {
       );
       return;
     }
+    case "select": {
+      const choices = modal.querySelectorAll('[data-a="select"], [data-a="devices"]');
+      const status = modal.querySelector(".device-status");
+      const prompt = status.textContent;
+      modal.querySelector(".warning")?.remove();
+      status.textContent = "Switching to " + buttonEl.textContent + "…";
+      choices.forEach((choice) => (choice.disabled = true));
+      try {
+        await action(a, { id });
+        if (modal.contains(buttonEl)) modal.close();
+      } finally {
+        choices.forEach((choice) => (choice.disabled = false));
+        status.textContent = prompt;
+      }
+      return;
+    }
     case "devices":
       if (!state.connected) return clicked("connect");
       await action(a);
@@ -1339,7 +1355,7 @@ async function clicked(a, id, buttonEl) {
       dialog(
         "Playback device",
         (fresh.devices.length
-          ? "<p>Choose a playback device. Clear manually queued tracks in Spotify first.</p>"
+          ? '<p class="device-status" role="status">Choose a device to move playback. Paused music stays paused.</p>'
           : "<p>No devices found. Open Spotify on your device, then refresh this list.</p>") +
           fresh.devices
             .map((d) =>

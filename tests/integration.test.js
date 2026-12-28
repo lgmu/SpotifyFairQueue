@@ -562,6 +562,7 @@ test("selected speaker volume follows Spotify and accepts both slider endpoints"
     const device = {
       id: "speaker",
       name: "Living room",
+      is_active: true,
       volume_percent: reported,
       supports_volume: true,
     };
@@ -1425,4 +1426,105 @@ test("private playback recognizes a delayed alternate release after a timeout", 
   assert.equal(p.recovery, undefined);
   assert.equal(reads, 4);
   assert.equal(writes, 1);
+});
+
+test("one host selection retries a stuck transfer and publishes only the active speaker", async (t) => {
+  const transfers = [];
+  const firstWrite = Promise.withResolvers();
+  const spotify = player(t, (url, opts) => {
+    const path = new URL(url).pathname;
+    if (path === "/v1/me/player/queue")
+      return Response.json({ currently_playing: item("song"), queue: [] });
+    assert.equal(path, "/v1/me/player");
+    if (opts.method === "PUT") {
+      transfers.push(JSON.parse(opts.body));
+      firstWrite.resolve();
+      return new Response(null, { status: 204 });
+    }
+    const moved = transfers.length === 2;
+    return Response.json({
+      device: { id: moved ? "new" : "speaker", is_active: true, volume_percent: moved ? 42 : 10 },
+      item: item("song"),
+      is_playing: true,
+    });
+  });
+  spotify.devices = [{ id: "new", name: "Kitchen", volume_percent: 5 }];
+  spotify.preferredDevice = "speaker";
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true);
+  await h.req("/host");
+  await h.post("start", { name: "Party" });
+  await server.tick();
+  const selecting = h.post("select", { id: "new" });
+  await firstWrite.promise;
+  assert.equal((await h.state()).device, "speaker");
+  assert.equal(spotify.preferredDevice, "speaker");
+  assert.equal((await selecting).statusCode, 200);
+  assert.deepEqual(transfers, [
+    { device_ids: ["new"], play: true },
+    { device_ids: ["new"], play: true },
+  ]);
+  await server.tick();
+  const state = await h.state();
+  assert.equal(state.device, "new");
+  assert.equal(spotify.preferredDevice, "new");
+  assert.equal(state.error, "");
+  assert.equal(state.volume, 42);
+  assert.equal(state.current.playing, true);
+  assert.deepEqual(state.history, []);
+});
+
+test("a delayed paused transfer tolerates empty playback and sends no extra command", async () => {
+  const sp = new Spotify();
+  sp.device = "old";
+  sp.devices = [{ id: "new", name: "Kitchen" }];
+  const reports = ["old", null, "new"];
+  const commands = [];
+  sp.api = async (path, method, body) => {
+    assert.equal(path, "me/player");
+    if (method === "PUT") {
+      commands.push(body);
+      throw Object.assign(Error("timeout"), { uncertain: true });
+    }
+    const id = reports.shift();
+    return id ? { device: { id, is_active: true }, is_playing: false } : null;
+  };
+  await sp.select("new");
+  assert.deepEqual(commands, [{ device_ids: ["new"] }]);
+  assert.equal(sp.device, "new");
+});
+
+test("an unconfirmed switch leaves the saved device unchanged and stops after one retry", async () => {
+  const sp = new Spotify();
+  sp.device = sp.preferredDevice = "old";
+  sp.devices = [{ id: "new", name: "Kitchen" }];
+  let writes = 0;
+  sp.api = async (path, method) => {
+    if (method === "PUT") writes++;
+    else return { device: { id: "old", is_active: true }, is_playing: true };
+  };
+  await assert.rejects(sp.select("new"), /confirmed the switch to Kitchen/);
+  assert.equal(writes, 2);
+  assert.equal(sp.device, "old");
+  assert.equal(sp.preferredDevice, "old");
+});
+
+test("a slow switch waits through a missing player without resending the transfer", async () => {
+  const sp = new Spotify();
+  sp.device = "old";
+  sp.devices = [{ id: "new", name: "Ramsey" }];
+  const reports = ["old", "old", "old", "old", null, null, null, "new"];
+  let writes = 0;
+  sp.api = async (path, method) => {
+    if (method === "PUT") {
+      writes++;
+      return;
+    }
+    const id = reports.shift();
+    return id ? { device: { id, is_active: true }, is_playing: true } : null;
+  };
+  await sp.select("new");
+  assert.equal(writes, 1);
+  assert.equal(sp.device, "new");
 });

@@ -28,6 +28,7 @@ test("login survives a restart and token rotation without transferring playback"
     }
     if (url.endsWith("/devices"))
       return Response.json({ devices: [{ id: "speaker", volume_percent: 28 }] });
+    if (opts.method === "GET") return new Response(null, { status: 204 });
     transfers.push(JSON.parse(opts.body));
     return new Response(null, { status: 204 });
   });

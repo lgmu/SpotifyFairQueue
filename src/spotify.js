@@ -1,4 +1,5 @@
 import { sameRecording, trackInfo } from "./tracks.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { randomBytes, createHash } from "node:crypto";
 import { check, failReservation, reserve, transition } from "./party.js";
 const random = () => randomBytes(40).toString("base64url");
@@ -271,10 +272,53 @@ export class Spotify {
   async select(id) {
     const device = this.devices.find((d) => d.id === id);
     check(device, "Refresh device list.");
-    await this.api("me/player", "PUT", { device_ids: [id] });
-    this.useDevice(device);
+    const current = await this.api("me/player");
+    let selected = current?.device;
+    if (selected?.id !== id || !selected.is_active) {
+      selected = await this.transfer(device, current);
+    }
+    this.useDevice({ ...device, ...selected });
     this.preferredDevice = id;
     await this.remember();
+  }
+  async transfer(target, source) {
+    const id = target.id;
+    const body = { device_ids: [id] };
+    if (source?.is_playing === true) body.play = true;
+    let retry = false;
+    // Give Connect six seconds to settle before a retry and six more to
+    // confirm. An empty player during handoff is not a reason to resend.
+    for (let round = 0; round < 2; round++) {
+      if (round === 0 || retry) {
+        try {
+          await this.api("me/player", "PUT", body);
+        } catch (error) {
+          // A timeout can hide a successful transfer. Read back before retrying.
+          if (!error.uncertain || !source?.device) throw error;
+        }
+        // With no playback session, Spotify may have nothing to report yet.
+        if (!source?.device) return target;
+      }
+
+      // Connect can acknowledge the command while still reporting the source.
+      // Keep the previous selection until the destination becomes active.
+      let state;
+      for (const wait of [250, 500, 1000, 1250, 1500, 1500]) {
+        await delay(wait);
+        state = await this.api("me/player");
+        const active = state?.device;
+        if (active?.id === id && active.is_active) return active;
+        if (active?.is_active && active.id !== source.device.id) break;
+      }
+      if (state?.device?.is_active && state.device.id !== source.device.id) break;
+      retry = state?.device?.is_active && state.device.id === source.device.id;
+      if (!state?.is_playing) delete body.play;
+    }
+    check(
+      false,
+      "Spotify hasn’t confirmed the switch to " + target.name +
+        ". Check the active device in Spotify.",
+    );
   }
   useDevice(device) {
     this.device = device.id;

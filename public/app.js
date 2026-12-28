@@ -160,7 +160,8 @@ function song(t, locked = false) {
 }
 const all = () => [state.locked, ...state.queue].filter(Boolean);
 function playbackControls(track) {
-  if (!host || (!state.mock && !state.device)) return "";
+  if (!host) return "";
+  if (!state.mock && !state.device) return track ? skipVotes() : "";
   const play = small("play", "Play", "play", "", "primary");
   const pause = small("pause", "Pause", "pause", "", "primary");
   const transport = track?.privateSession
@@ -168,7 +169,9 @@ function playbackControls(track) {
     : track?.playing
       ? pause
       : play;
-  return `<div class="controls">${small("previous", state.mock ? "Restart" : "Previous", "previous")}${transport}${small("next", "Skip", "next")}</div>`;
+  const controls = !track && state.mock ? "" :
+    `<div class="controls">${small("previous", state.mock ? "Restart" : "Previous", "previous")}${transport}${small("next", "Skip", "next")}</div>`;
+  return `<div class="playback-output">${volumeControl()}${controls}${deviceButton()}${track ? skipVotes() : ""}</div>`;
 }
 let heart;
 const demoLikes = new Set();
@@ -265,8 +268,8 @@ function player() {
       <div class="details waiting">
         <div class="eyebrow">Nothing playing</div>
         <h2>${manual ? "Start music in Spotify" : state.mock ? "Add a song to start" : "Waiting for playback"}</h2>
-        ${manual ? playbackControls(t) : ""}
       </div>
+      ${playbackControls(t)}
     </section>`;
   }
   const status = t.privateSession
@@ -281,8 +284,8 @@ function player() {
   return `<section class="player">${cover(t)}
 <div class="details${t?.privateSession ? " private-session" : ""}"><div class="eyebrow">${status}${state.mock || t?.privateSession ? "" : '<span class="source">· Spotify</span>'}${heart && heart.id === t?.id ? small("heart", "Liked Songs", "heart", t.id, "heart") : ""}</div>
 <h1 title="${esc(t.title)}">${title(t)}</h1><div class="artist" title="${esc(t.artist)}">${esc(t.artist)}</div><div class="credit">${t.by ? "Added by " + person(t.by) : "Playing from Spotify"}</div>${timeline}
-${playbackControls(t)}${guest ? "" : skipVotes()}</div>
-${guest ? skipVotes() : ""}</section>`;
+${display ? skipVotes() : ""}</div>
+${playbackControls(t)}${guest ? skipVotes() : ""}</section>`;
 }
 // Retain only the visible preview during a refresh. Playback and request
 // handling always use the incoming server state.
@@ -406,12 +409,23 @@ ${tracks
   .join("")}`;
 }
 const panels = { invitation: true, participants: true };
-function invite(inDialog = false) {
-  return `<section class="invite" ${inDialog ? "" : 'id="invitation"'} ${!inDialog && !panels.invitation ? "hidden" : ""}>
-    <h2>Join the party</h2>
-    <img src="/qr" alt="Party invitation QR code">
-    <p>Scan the QR code or open <span>${esc(state.invite)}</span></p>
-    ${host ? `<div class="controls">${button("copy", "Copy link")}${button("qr", "Show QR")}</div><a class="muted" href="/" target="_blank">Join from this computer ↗</a>` : ""}
+const panelKey = (id) => `fairqueue:${location.pathname}:${id}`;
+if (!guest) {
+  try {
+    for (const id of Object.keys(panels))
+      panels[id] = localStorage.getItem(panelKey(id)) !== "hidden";
+  } catch {
+    // Keep the defaults if browser storage is unavailable.
+  }
+}
+function invite() {
+  const address = esc(state.invite);
+  return `<section class="invite" id="invitation" ${!panels.invitation ? "hidden" : ""}>
+    <h2>Scan to join</h2>
+    <figure>
+      <img src="/qr" alt="Party invitation QR code">
+      <figcaption><a href="${address}" target="_blank" rel="noopener">${address.replace(/\/$/, "")}</a></figcaption>
+    </figure>
   </section>`;
 }
 function guestWelcome() {
@@ -461,20 +475,26 @@ function form(a, placeholder, value = "") {
   return `<form data-form="${a}"><input required maxlength="${a === "join" ? 22 : 32}" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(value)}"><button class="primary">${{ start: "Start party", join: "Join party", rename: "Rename" }[a]}</button></form>`;
 }
 function volumeControl() {
-  const disabled = state.supportsVolume === false;
-  const volume = pendingVolume?.value ?? state.volume;
-  const label = disabled
-    ? "Adjust on device"
-    : volume == null
-      ? "—"
-      : volume + "%";
-  return `<label class="volume">${icon("volume")}<span>Volume</span>
-    <input id="volume" aria-label="Playback volume" type="range" min="0" max="100" step="1" value="${volume ?? 0}" ${disabled ? "disabled" : ""}>
-    <output for="volume">${label}</output></label>`;
+  const volume = pendingVolume?.value ?? state.volume ?? 0;
+  return `<label class="volume">${icon("volume")}
+    <input id="volume" aria-label="Playback volume" type="range" min="0" max="100" step="1"
+      value="${volume}" style="--level: ${volume}%" ${state.supportsVolume === false ? "disabled" : ""}>
+    <span>Adjust on device</span></label>`;
+}
+function setVolumeLevel(slider, value) {
+  slider.value = value;
+  slider.style.setProperty("--level", slider.value + "%");
 }
 function deviceButton() {
-  const name = state.devices.find((d) => d.id === state.device)?.name;
-  return `<button data-a="devices" class="output" title="Change playback device">${icon("speaker")}<strong>${esc(name || "Choose device")}</strong>${icon("down")}</button>`;
+  const name = state.mock ? "Living Room" : state.devices.find((d) => d.id === state.device)?.name;
+  return `<button data-a="devices" class="output" title="${state.mock ? "Demo playback device" : "Change playback device"}">${icon("speaker")}<strong>${esc(name || "Choose device")}</strong>${icon("down")}</button>`;
+}
+function demoRequests() {
+  if (!host || !state.mock) return "";
+  return `<div class="demo-requests">
+    <button data-a="simulate" aria-pressed="${state.simulation}" aria-describedby="demo-info">Auto requests ${state.simulation ? "on" : "off"}</button>
+    <p id="demo-info">When enabled, simulated guests request a song about every 75 seconds.</p>
+  </div>`;
 }
 function setup() {
   const { connected, device } = state;
@@ -506,7 +526,7 @@ function patchSections(parent, next) {
     if (!el) return fresh;
     if (
       el.matches(
-        ".layout, .player, .details, .queue, .display-list, .spotify-heading, article[data-queue-key], .members, .members .sectionhead",
+        ".layout, .player, .details, .playback-output, .queue, .display-list, .spotify-heading, article[data-queue-key], .members, .members .sectionhead",
       )
     ) {
       if (el.className !== fresh.className) el.className = fresh.className;
@@ -520,9 +540,7 @@ function patchSections(parent, next) {
       const slider = el.querySelector("input");
       const next = fresh.querySelector("input");
       slider.disabled = next.disabled;
-      slider.value = next.value;
-      slider.nextElementSibling.textContent =
-        next.nextElementSibling.textContent;
+      setVolumeLevel(slider, next.value);
     } else if (el.matches("progress")) {
       el.max = fresh.max;
     } else if (!el.isEqualNode(fresh)) return fresh;
@@ -775,7 +793,6 @@ function render(live = false) {
   const session = $("#session");
   session.textContent = inParty ? s.name : "";
   session.title = session.textContent;
-  if (!inParty) $("#playback").replaceChildren();
   const displayLink = '<a class="button header-action" target="_blank" rel="noopener" href="/display" title="Display" aria-label="Display">' + icon("display") + "</a>";
   $("#top").innerHTML =
     `${s.mock ? '<span class="badge">Demo</span>' : ""}${display ? "" : displayLink}
@@ -799,22 +816,9 @@ ${
 }</section>`;
     return;
   }
-  const output = s.mock
-    ? button(
-        "simulate",
-        s.simulation ? "Auto requests on" : "Auto requests off",
-      )
-    : s.device
-      ? deviceButton()
-      : "";
-  if (host) {
-    const playback = document.createElement("template");
-    playback.innerHTML = output ? volumeControl() + output : "";
-    patchSections($("#playback"), playback.content);
-  }
   patchParty(`${host && s.error ? '<p class="warning">' + esc(s.error) + "</p>" : ""}
 ${host && !s.mock && !s.device ? setup() : ""}
-<div class="layout">${player()}${guest ? "" : invite()}${queue()}${guest ? "" : members()}</div>`, live);
+<div class="layout">${player()}${guest ? "" : invite()}${demoRequests()}${queue()}${guest ? "" : members()}</div>`, live);
   updateHeart();
   update();
 }
@@ -872,8 +876,7 @@ function connect() {
       return;
     }
     if (slider && !slider.disabled && !pendingVolume && state.volume != null) {
-      slider.value = state.volume;
-      slider.nextElementSibling.textContent = state.volume + "%";
+      setVolumeLevel(slider, state.volume);
     }
     if (drag && state.active && state.me) {
       // Keep the captured handle mounted while other guests submit requests.
@@ -1287,15 +1290,13 @@ async function clicked(a, id, buttonEl) {
     case "settings":
       settings();
       return;
-    case "copy":
-      await navigator.clipboard.writeText(state.invite);
-      notify("Invitation copied");
-      return;
-    case "qr":
-      dialog("Scan to join", invite(true));
-      return;
     case "toggle-panel":
       panels[id] = !panels[id];
+      try {
+        localStorage.setItem(panelKey(id), panels[id] ? "visible" : "hidden");
+      } catch {
+        // The toggle still works for this page when storage is blocked.
+      }
       document.getElementById(id).hidden = !panels[id];
       buttonEl.setAttribute("aria-expanded", panels[id]);
       buttonEl.title = panelTitle(id, buttonEl.getAttribute("aria-label"));
@@ -1408,6 +1409,8 @@ async function clicked(a, id, buttonEl) {
       return;
     }
     case "devices":
+      if (state.mock)
+        return dialog("Living Room", "<p>This is a simulated speaker. Demo playback is silent.</p>");
       if (!state.connected) return clicked("connect");
       await action(a);
       const fresh = await (await fetch("/state")).json();
@@ -1493,8 +1496,7 @@ document.addEventListener("submit", async (e) => {
   }
 });
 document.addEventListener("input", ({ target }) => {
-  if (target.id === "volume")
-    target.nextElementSibling.textContent = target.value + "%";
+  if (target.id === "volume") setVolumeLevel(target, target.value);
 });
 document.addEventListener("change", async (e) => {
   const el = e.target;
@@ -1511,11 +1513,7 @@ document.addEventListener("change", async (e) => {
     } catch (err) {
       if (pendingVolume !== request) return;
       const slider = $("#volume");
-      if (slider) {
-        slider.value = state.volume ?? 0;
-        slider.nextElementSibling.textContent =
-          state.volume == null ? "—" : state.volume + "%";
-      }
+      if (slider) setVolumeLevel(slider, state.volume ?? 0);
       message(err);
     } finally {
       if (pendingVolume === request) pendingVolume = null;

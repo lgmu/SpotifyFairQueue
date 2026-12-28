@@ -68,6 +68,7 @@ header {
   border-bottom: 1px solid var(--line);
 }
 .brand {
+  color: var(--accent);
   font-size: 24px;
   font-weight: 600;
   gap: 10px;
@@ -75,7 +76,6 @@ header {
 .brand svg {
   height: 32px;
   width: 32px;
-  color: var(--accent);
 }
 svg {
   width: 18px;
@@ -196,8 +196,7 @@ button.link,
 #session {
   flex: 1;
   min-width: 0;
-  border-left: 1px solid var(--line);
-  padding-left: 16px;
+  padding-left: calc(20 * var(--unit, 1px));
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -930,17 +929,14 @@ article + .spotify-heading {
     grid-template-columns: auto minmax(0, 1fr);
     row-gap: 8px;
   }
-  #session {
-    grid-column: 1 / -1;
-  }
   #top {
     min-width: 0;
     max-width: 100%;
   }
   #session {
+    grid-column: 1 / -1;
     font-size: 18px;
     order: 1;
-    border: none;
     padding: 0;
   }
   .guest .badge {
@@ -1561,9 +1557,6 @@ button.device {
   .display h2,
   .display .artist {
     font-size: calc(21 * var(--unit));
-  }
-  .display #session {
-    padding-left: calc(16 * var(--unit));
   }
   .display header,
   .display #top,

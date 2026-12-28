@@ -1,6 +1,6 @@
 import { sameRecording, trackInfo } from "./tracks.js";
 import { randomBytes, createHash } from "node:crypto";
-import { check, reserve, transition } from "./party.js";
+import { check, failReservation, reserve, transition } from "./party.js";
 const random = () => randomBytes(40).toString("base64url");
 function playable(t) {
   return t?.type === "track" && t.id && t.is_playable !== false && !t.is_local;
@@ -15,11 +15,11 @@ export function metadata(t) {
 }
 
 // Spotify can substitute a release with a different ID and ISRC. Only
-// accept this timing tolerance for the single confirmed queue submission.
-function matchesQueueRelease(p, track) {
+// attribute playback after confirmation. A queue read can itself confirm a write.
+function matchesQueueRelease(p, track, inQueue = false) {
   const request = p.locked;
   return Boolean(
-      p.delivery === "sent" &&
+      (inQueue || p.delivery === "sent") &&
       request?.title &&
       request.title === track?.title &&
       request.artist &&
@@ -392,11 +392,7 @@ export class Spotify {
       });
     return playlist.external_urls.spotify;
   }
-  async previewQueue(p, item, snapshot) {
-    if (!snapshot && this.preview?.expires > Date.now()) return;
-    // Private playback may have already supplied the queue on this poll.
-    // An optional preview failure must not interrupt playback sync.
-    const data = snapshot ?? (await this.api("me/player/queue").catch(() => null));
+  previewQueue(p, item, data) {
     const tracks =
       Array.isArray(data?.queue) &&
       (!data.currently_playing ||
@@ -412,8 +408,7 @@ export class Spotify {
     }
     this.preview = { tracks: tracks.slice(0, 5), expires: Date.now() + 15000 };
   }
-  // Serialize with guest mutations. Persist the reservation BEFORE sending a
-  // non-idempotent request. On uncertain delivery, let the host reconcile.
+  // The server serializes playback updates with guest mutations.
   async sync(p, save, observed = () => {}, skippedFrom = null) {
     check(this.device, "Select a playback device.");
     const state = await this.api("me/player");
@@ -461,7 +456,6 @@ export class Spotify {
         (!old?.privateSession && old?.progress < old?.ms - 15000);
       const next = matched ? playingAs(p.locked, item) : item;
       transition(p, next, skipped ? "skipped" : "played");
-      if (matched) p.delivery = null;
     } else if (old.id !== item.id) {
       p.current = playingAs(old, item);
     }
@@ -486,39 +480,129 @@ export class Spotify {
     if (old?.id !== item.id || restarted || !device.is_active)
       this.preview = null;
     observed(device.is_active);
-    if (p.locked) {
-      check(
-        p.delivery === "sent",
-        "Check Spotify’s queue. Confirm or release the reserved song.",
-      );
-      check(
-        !old || old.id === item.id,
-        "Unexpected track. Check the locked song in Spotify.",
-      );
-    } else if (p.pending.length && (privateSession || state.is_playing)) {
-      await this.submitNext(p, save, privateSession, device);
+    if (!device.is_active) {
+      if (p.recovery) {
+        p.recovery.status = "waiting";
+        p.recovery.missing = 0;
+      }
+      return;
     }
-    if (device.is_active) await this.previewQueue(p, item, snapshot);
+    const canSubmit = privateSession || state.is_playing;
+    if (!p.locked && p.pending.length && canSubmit) {
+      check(!device.is_restricted, "Spotify restricts controls on this device.");
+      reserve(p);
+      await this.submitReservation(p, save);
+    }
+
+    // Share one fresh account queue read with Private Session and the preview.
+    // Never use the cached, filtered preview as evidence of absence.
+    const recovery = p.recovery;
+    const verify = p.locked && (
+      !recovery ||
+      recovery.device !== this.device ||
+      recovery.status === "waiting" ||
+      recovery.missing ||
+      (!["queued", "behind"].includes(recovery.status) && Date.now() >= recovery.retryAt)
+    );
+    if (this.retry > Date.now()) return;
+    if (!snapshot && !verify && this.preview?.expires > Date.now()) return;
+    snapshot ??= await this.api("me/player/queue").catch(() => null);
+    if (p.locked)
+      await this.reconcileReservation(p, save, snapshot, canSubmit, device);
+    this.previewQueue(p, item, snapshot);
   }
 
-  async submitNext(p, save, privateSession, device) {
-    if (privateSession)
-      check(
-        !device.is_restricted,
-        "Spotify restricts controls on this device.",
-      );
-    reserve(p);
-    const next = p.locked;
+  async reconcileReservation(p, save, snapshot, canSubmit, device) {
+    // Rooms saved before automatic recovery have only a delivery flag.
+    const recovery = (p.recovery ??= {
+      attempts: 1,
+      retryAt: Date.now() + 10000,
+      missing: 0,
+    });
+    if (recovery.device !== this.device) {
+      recovery.device = this.device;
+      recovery.missing = 0;
+    }
+    const queue = snapshot?.queue;
+    const current = snapshot?.currently_playing;
+    if (
+      !Array.isArray(queue) ||
+      current?.type !== "track" ||
+      !sameRecording(p.current, trackInfo(current))
+    ) {
+      recovery.status = "waiting";
+      recovery.missing = 0;
+      return;
+    }
+    const position = queue.findIndex((entry) => {
+      if (entry?.type !== "track" || !entry.id) return false;
+      const track = trackInfo(entry);
+      return sameRecording(p.locked, track) || matchesQueueRelease(p, track, true);
+    });
+    if (position >= 0) {
+      p.delivery = "sent";
+      recovery.status = position === 0 ? "queued" : "behind";
+      recovery.missing = 0;
+      return;
+    }
+    if (
+      !canSubmit ||
+      device.is_restricted ||
+      queue.some((entry) => !entry?.type || (entry.type === "track" && !entry.id))
+    ) {
+      recovery.status = "waiting";
+      recovery.missing = 0;
+      return;
+    }
+    recovery.status = "checking";
+    if (Date.now() < recovery.retryAt) {
+      recovery.missing = 0;
+      return;
+    }
+    if (++recovery.missing < 2) return;
+    await this.submitReservation(p, save);
+  }
+
+  async submitReservation(p, save) {
+    const attempts = (p.recovery?.attempts ?? 0) + 1;
+    const delay = Math.min(60000, 10000 * 2 ** (attempts - 1));
+    const recovery = (p.recovery = {
+      device: this.device,
+      attempts,
+      missing: 0,
+      status: attempts === 1 ? "submitting" : "restoring",
+      submittedAt: Date.now(),
+      retryAt: Date.now() + delay,
+    });
+    // Persist before every non-idempotent write, including retries.
     p.delivery = "uncertain";
     save();
-    await this.api(
-      "me/player/queue?" +
-        new URLSearchParams({
-          uri: "spotify:track:" + next.id,
-          device_id: this.device,
-        }),
-      "POST",
-    );
-    p.delivery = "sent";
+    try {
+      await this.api(
+        "me/player/queue?" +
+          new URLSearchParams({
+            uri: "spotify:track:" + p.locked.id,
+            device_id: this.device,
+          }),
+        "POST",
+      );
+      p.delivery = "sent";
+      recovery.status = "checking";
+    } catch (error) {
+      recovery.status = "waiting";
+      // Device errors can also be 403/404. Require track-specific evidence.
+      if ([400, 403, 404].includes(error.statusCode)) {
+        const track = await this.api("tracks/" + p.locked.id).catch(() => null);
+        if (track?.id === p.locked.id && track.is_playable === false) {
+          failReservation(p);
+          return;
+        }
+      }
+      if (error.uncertain || error.statusCode === 429 || error.statusCode >= 500)
+        return;
+      throw error;
+    } finally {
+      recovery.retryAt = Math.max(Date.now() + delay, this.retry);
+    }
   }
 }

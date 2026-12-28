@@ -143,8 +143,20 @@ function title(t) {
     ? txt
     : `<a href="https://open.spotify.com/track/${esc(t.id)}" target="_blank" rel="noopener">${txt}</a>`;
 }
-function song(t) {
-  return `${cover(t)}<div class="song"><strong title="${esc(t.title)}">${title(t)}</strong><span title="${esc(t.artist)}">${esc(t.artist)}</span></div>`;
+function deliveryLabel() {
+  const status = state.connected && state.device ? state.deliveryStatus : "waiting";
+  const label = {
+    submitting: "Adding to Spotify…",
+    checking: "Checking Spotify queue…",
+    restoring: "Restoring to Spotify queue…",
+    waiting: "Waiting for Spotify…",
+    queued: "Up next",
+    behind: "Queued in Spotify",
+  }[status] ?? "Checking Spotify queue…";
+  return `<small class="delivery" role="status">${label}</small>`;
+}
+function song(t, locked = false) {
+  return `${cover(t)}<div class="song"><strong title="${esc(t.title)}">${title(t)}</strong><span title="${esc(t.artist)}">${esc(t.artist)}</span>${locked && host && !state.mock ? deliveryLabel() : ""}</div>`;
 }
 const all = () => [state.locked, ...state.queue].filter(Boolean);
 function playbackControls(track) {
@@ -324,12 +336,16 @@ ${
       const fixed = !history && state.locked && t.key === state.locked.key;
       const minePending = guest && t.by === state.me && !history && !fixed;
       const key = history ? `history:${index}:${t.id}` : `fair:${t.key}`;
-      return `<article data-queue-key="${esc(key)}"><span class="num">${fixed ? '<span title="Locked next">' + icon("lock") + "</span>" : history ? index + 1 : list.indexOf(t) + 1}</span>${song(t)}${person(t.by)}
+      return `<article data-queue-key="${esc(key)}"><span class="num">${fixed ? '<span title="Locked request">' + icon("lock") + "</span>" : history ? index + 1 : list.indexOf(t) + 1}</span>${song(t, fixed)}${person(t.by)}
 <span class="duration">${time(t.ms)}</span>
 ${minePending || (host && !history && !fixed) ? `<div class="actions">${minePending ? small("reorder", "Drag or choose a position for " + t.title, "grip", t.key, "grip") : ""}${small("remove", "Remove", "close", t.key)}</div>` : ""}</article>`;
     })
     .join("") || (history ? "<p>No songs here yet</p>" : "")
 }
+${host && history && state.failed?.length ? `<h3>Unavailable requests</h3>
+${state.failed.slice().reverse().map((t) =>
+  `<article data-queue-key="failed:${esc(t.key)}"><span class="num">–</span>${song(t)}${person(t.by)}</article>`
+).join("")}` : ""}
 ${showPreview ? spotifyPreview(preview) : ""}</section>`;
 }
 let previewSerial = 0;
@@ -745,7 +761,6 @@ ${
   }
   patchParty(`${host && s.error ? '<p class="warning">' + esc(s.error) + "</p>" : ""}
 ${host && !s.mock && !s.device ? setup() : ""}
-${host && !s.mock && s.locked ? `<div class="recovery"><span title="${esc(s.locked.title)}">Reserved · ${esc(s.locked.title)}</span> ${button("reconcile", "Check reservation", "", "link")}</div>` : ""}
 <div class="layout">${player()}${guest ? "" : invite()}${queue()}${guest ? "" : members()}</div>`, live);
   updateHeart();
   update();
@@ -1340,23 +1355,14 @@ async function clicked(a, id, buttonEl) {
           button("devices", "Refresh"),
       );
       return;
-    case "reconcile":
-      dialog(
-        "Check Spotify’s queue",
-        "<p>If the reserved track is in Spotify, keep it locked. Only release if you have verified it is missing. This makes it eligible for another submission.</p>" +
-          button("confirm", "Keep locked") +
-          button("release", "Release for retry"),
-      );
-      return;
   }
   if (
-    ["kick", "clear", "disconnect", "release"].includes(a) &&
+    ["kick", "clear", "disconnect"].includes(a) &&
     !confirm(
       {
         kick: "Remove this person and their pending songs?",
         clear: "Remove all unlocked requests?",
         disconnect: "Disconnect Spotify and forget the saved login on this computer?",
-        release: "Return the song to pending requests?",
       }[a],
     )
   )

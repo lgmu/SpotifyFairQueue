@@ -17,7 +17,6 @@ import {
   lastPlayed,
   order,
   party,
-  release,
   trackId,
 } from "./party.js";
 import { advance, catalog, demo } from "./demo.js";
@@ -164,6 +163,8 @@ export function build({
       if (who.host)
         Object.assign(result, {
           delivery: p.delivery,
+          deliveryStatus: p.recovery?.status,
+          failed: p.failed ?? [],
           canExport: !mock && p.history.some(completedRequest),
         });
     }
@@ -437,14 +438,6 @@ export function build({
         s[b.key] = b.value;
         break;
       }
-      case "confirm":
-        check(p.locked, "No reservation.");
-        p.delivery = "sent";
-        break;
-      case "release": {
-        release(p);
-        break;
-      }
       case "toggle":
       case "play":
       case "pause":
@@ -647,11 +640,15 @@ export function build({
           }
         };
         const skippedFrom = skip?.action === "next" ? skip.from : null;
-        await api.sync(p, save, observed, skippedFrom);
+        await api.sync(p, push, observed, skippedFrom);
         error = "";
       } catch (e) {
         api.preview = null;
         transient = e.statusCode === 400 && p.current?.playing === false;
+        if (p.recovery) {
+          p.recovery.missing = 0;
+          p.recovery.status = "waiting";
+        }
         error = e.statusCode ? e.message : "Spotify connection interrupted.";
       }
       // Connect sometimes reports the old track for the first few reads.

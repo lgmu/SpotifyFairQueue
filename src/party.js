@@ -98,7 +98,7 @@ export function commit(p) {
   if (!p.locked) p.locked = take(p);
   return p.locked;
 }
-// Retain the turn state so the host can undo a reservation.
+// Restore the turn only if Spotify confirms the request is unplayable.
 export function reserve(p) {
   if (p.locked || !p.pending.length) return;
   const next = take({ ...p, pending: [...p.pending], turns: [...p.turns] });
@@ -106,26 +106,27 @@ export function reserve(p) {
     next.id !== p.current?.id,
     "Next request repeats the current track. Wait for a transition.",
   );
-  p.beforeLock = {
-    last: p.last,
-    turns: [...p.turns],
-    index: p.pending.indexOf(next),
-  };
+  p.beforeLock = { last: p.last, turns: [...p.turns] };
   commit(p);
 }
-export function release(p) {
-  check(p.locked && p.beforeLock, "No reservation.");
-  const { turns, last, index } = p.beforeLock;
-  p.turns = turns;
-  p.last = last;
-  p.pending.splice(index, 0, p.locked);
+function clearReservation(p) {
   p.locked = null;
   p.delivery = null;
+  delete p.recovery;
+  delete p.beforeLock;
+}
+export function failReservation(p) {
+  if (p.beforeLock) {
+    p.turns = p.beforeLock.turns;
+    p.last = p.beforeLock.last;
+  }
+  (p.failed ??= []).push({ ...p.locked, reason: "unavailable", ended: Date.now() });
+  clearReservation(p);
 }
 export function transition(p, track, reason = "played") {
   if (p.current) p.history.unshift({ ...p.current, ended: Date.now(), reason });
   p.current = track;
-  if (track && track.key === p.locked?.key) p.locked = null;
+  if (p.locked && track?.key === p.locked.key) clearReservation(p);
 }
 export function edit(p, key, action, user, host, target) {
   const i = p.pending.findIndex((t) => t.key === key);

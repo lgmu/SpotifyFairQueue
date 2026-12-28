@@ -48,7 +48,6 @@ button,
 .actions,
 article,
 label,
-.recovery,
 form,
 .credit,
 .times {
@@ -59,8 +58,7 @@ form,
 header,
 .sectionhead,
 .times,
-label,
-.recovery {
+label {
   justify-content: space-between;
 }
 header {
@@ -400,14 +398,10 @@ button.heart:hover {
   margin-top: 8px;
 }
 .artist,
-.person > span,
-.recovery > span {
+.person > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.recovery > span {
-  min-width: 0;
 }
 .details .credit {
   white-space: nowrap;
@@ -422,8 +416,7 @@ button.heart:hover {
 p,
 .muted,
 .sectionhead > span,
-.members div > span + span,
-.recovery {
+.members div > span + span {
   color: var(--dim);
   font-size: 14px;
 }
@@ -523,6 +516,12 @@ article {
 .song span {
   color: var(--dim);
   font-size: 14px;
+}
+.song .delivery {
+  color: var(--accent);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* Keep the action column even when a row is locked or belongs to a guest. */
 .queue,
@@ -717,7 +716,6 @@ dialog > button,
 label,
 .welcome form,
 .welcome button,
-.recovery,
 .warning {
   margin: 16px 0;
 }

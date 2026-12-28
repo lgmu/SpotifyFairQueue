@@ -206,11 +206,12 @@ test("live mode with fake Spotify, persists locks and resumes after restart", as
   spotify.api = async (path, method) => {
     if (path === "me/player")
       return {
-        device: { id: "speaker" },
+        device: { id: "speaker", is_active: true },
         item: item(current),
         progress_ms: 3000,
         is_playing: true,
       };
+    if (path === "me/player/queue") return { currently_playing: item(current), queue: [] };
     if (path === "tracks/" + next) return item(next);
     assert.equal(method, "POST");
     assert.match(path, /^me\/player\/queue\?uri=/);
@@ -246,29 +247,113 @@ test("live mode with fake Spotify, persists locks and resumes after restart", as
   assert.equal(s.locked, null);
   assert.equal(posts, 1);
 });
-test("uncertain delivery never automatically retried", async () => {
-  const sp = new Spotify();
-  sp.device = "test";
-  let saved,
-    requests = 0;
-  sp.api = async (path) => {
+test("background recovery restores a missing request after an unexpected track", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const spotify = new Spotify();
+  spotify.access = "mock";
+  spotify.device = "speaker";
+  const song = "R".repeat(22);
+  let current = "external", queued = [], writes = 0;
+  spotify.api = async (path, method) => {
     if (path === "me/player")
-      return { device: { id: "test" }, item: item("now"), is_playing: true };
-    requests++;
-    throw Error("timeout");
+      return { device: { id: "speaker", is_active: true }, item: item(current), is_playing: true };
+    if (path === "me/player/queue")
+      return { currently_playing: item(current), queue: queued };
+    if (path === "tracks/" + song) return item(song);
+    assert.equal(method, "POST");
+    assert.equal(new URLSearchParams(path.split("?")[1]).get("uri"), "spotify:track:" + song);
+    writes++;
   };
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true), g = browser(server);
+  await h.req("/host");
+  await h.post("start", { name: "Party" });
+  await g.post("join", { name: "Sam" });
+  await g.post("add", { input: "spotify:track:" + song });
+  const poll = async () => {
+    now += 10001;
+    await server.tick();
+    const state = await h.state();
+    assert.equal(state.error, "");
+    return state;
+  };
+  const { locked } = await poll();
+  current = "unexpected";
+  queued = [item("manual"), item(song)];
+  assert.equal((await poll()).deliveryStatus, "behind");
+  assert.equal(writes, 1);
+  current = "manual";
+  queued = [item(song)];
+  assert.equal((await poll()).deliveryStatus, "queued");
+  assert.equal(writes, 1);
+  current = "unexpected-again";
+  queued = [];
+  assert.equal((await poll()).deliveryStatus, "checking");
+  assert.equal(writes, 1);
+  assert.deepEqual((await poll()).locked, locked);
+  assert.equal(writes, 2);
+  queued = [item(song)];
+  await poll();
+  assert.equal((await poll()).deliveryStatus, "queued");
+  current = song;
+  const played = await poll();
+  assert.equal(played.locked, null);
+  assert.equal(played.current.key, locked.key);
+  assert.equal(writes, 2);
+});
+
+test("timeout recovery checks the entire queue and requires consecutive reliable misses", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const device = { id: sp.device, is_active: true };
   const p = party("Test");
-  add(p, "a", { id: "later", ms: 100000 });
-  await assert.rejects(
-    sp.sync(p, () => (saved = structuredClone(p))),
-    /timeout/,
-  );
+  add(p, "Sam", { id: "later", ms: 100000 });
+  add(p, "Lee", { id: "next", ms: 100000 });
+  let queue = [], writes = 0, saved;
+  sp.api = async (path, method) => {
+    if (path === "me/player") return { device, item: item("now"), is_playing: true };
+    if (path === "me/player/queue") {
+      if (!queue) throw Error("offline");
+      return { currently_playing: item("now"), queue };
+    }
+    assert.equal(method, "POST");
+    if (++writes === 1) throw Object.assign(Error("timeout"), { uncertain: true });
+  };
+  await sp.sync(p, () => (saved = structuredClone(p)));
   assert.equal(saved.delivery, "uncertain");
-  await assert.rejects(
-    sp.sync(saved, () => {}),
-    /reserved/,
-  );
-  assert.equal(requests, 1);
+  const sync = async (elapsed) => {
+    now += elapsed;
+    await sp.sync(saved, () => {});
+  };
+  const before = structuredClone(saved);
+  await sync(10000);
+  queue = [...Array(8).fill(item("other")), item("later")];
+  await sync(2000);
+  assert.equal(saved.recovery.status, "behind");
+  queue = [];
+  await sync(16000);
+  queue = null;
+  await sync(2000);
+  queue = [];
+  await sync(2000);
+  assert.equal(writes, 1);
+  await sync(2000);
+  assert.equal(writes, 2);
+  assert.deepEqual(saved.turns, before.turns);
+  assert.deepEqual(saved.pending, before.pending);
+  assert.deepEqual(saved.locked, before.locked);
+  for (const delay of [20000, 40000, 60000, 60000]) {
+    const count = writes;
+    await sync(delay - 1);
+    await sync(1);
+    assert.equal(writes, count);
+    await sync(2000);
+    assert.equal(writes, count + 1);
+  }
 });
 test("PKCE includes loopback redirect and validates the login state", async () => {
   const sp = new Spotify(
@@ -858,7 +943,8 @@ test("private queue advances once for a substituted release", async () => {
   ]) {
     const unrelated = structuredClone(p);
     current = { ...played, ...change };
-    await assert.rejects(sync(unrelated), /Unexpected track/);
+    await sync(unrelated);
+    assert.equal(unrelated.recovery.status, "waiting");
     await sync(unrelated);
     assert.equal(unrelated.locked.id, "requested");
   }
@@ -1014,12 +1100,13 @@ test("manual and end-session exports keep only completed requests across long hi
   spotify.api = async (path, method, body) => {
     if (path === "me/player")
       return {
-        device: { id: "1" },
+        device: { id: "1", is_active: true },
         item: item(trackId(index)),
         progress_ms: 199000,
         is_playing: true,
       };
     if (path.startsWith("tracks/")) return item(path.slice(7));
+    if (path === "me/player/queue") return { currently_playing: item(trackId(index)), queue: [] };
     assert.equal(method, "POST");
     if (path.startsWith("me/player/queue?")) return;
     if (path === "me/playlists") {
@@ -1144,4 +1231,198 @@ test("only the host can read or change the current song's liked status", async (
     { liked: false },
   );
   assert.equal((await h.state()).current.liked, undefined);
+});
+
+test("legacy reservations recover only on the active device with consistent playback", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const device = { id: sp.device, is_active: true };
+  const p = party("Old room");
+  p.locked = { id: "song", by: "Sam", key: "key" };
+  p.delivery = "sent";
+  let current = "external", writes = 0;
+  sp.api = async (path, method) => {
+    if (path === "me/player")
+      return { device, item: item("external"), is_playing: true };
+    if (path === "me/player/queue")
+      return { currently_playing: item(current), queue: [] };
+    assert.equal(method, "POST");
+    writes++;
+  };
+  const poll = async () => {
+    now += 10000;
+    await sp.sync(p, () => {});
+  };
+  await poll();
+  await poll();
+  device.is_active = false;
+  await poll();
+  device.is_active = true;
+  await poll();
+  current = "song";
+  await poll();
+  current = "external";
+  await poll();
+  assert.equal(writes, 0);
+  await poll();
+  assert.equal(writes, 1);
+  assert.equal(p.locked.key, "key");
+});
+
+test("a queue rejection only fails a request when Spotify confirms it is unplayable", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const device = { id: sp.device, is_active: true };
+  const p = party("Test");
+  add(p, "Sam", { id: "one", ms: 200000 });
+  add(p, "Lee", { id: "two", ms: 200000 });
+  let playable = true;
+  sp.api = async (path, method) => {
+    if (path === "me/player")
+      return { device, item: item("external"), is_playing: true };
+    if (path === "me/player/queue")
+      return { currently_playing: item("external"), queue: [] };
+    if (path === "tracks/one") return { ...item("one"), is_playable: playable };
+    assert.equal(method, "POST");
+    if (path.includes("one")) throw Object.assign(Error("Denied"), { statusCode: 403 });
+  };
+  const poll = async () => {
+    now += 10000;
+    await sp.sync(p, () => {});
+  };
+  await assert.rejects(poll(), /Denied/);
+  assert.equal(p.locked.id, "one");
+  playable = false;
+  await poll();
+  await poll();
+  assert.equal(p.locked, null);
+  assert.equal(p.failed[0].id, "one");
+  assert.deepEqual(p.history, []);
+  assert.deepEqual(p.turns, []);
+  await poll();
+  assert.equal(p.locked.id, "two");
+});
+
+test("rate limits and a failed retry survive a restart without duplicating a request", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const dir = mkdtempSync(join(tmpdir(), "fq-retry-"));
+  const song = "R".repeat(22);
+  let queued = [], writes = 0, calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, { method }) => {
+    calls++;
+    const path = new URL(url).pathname;
+    if (path === "/v1/tracks/" + song) return Response.json(item(song));
+    if (path === "/v1/me/player")
+      return Response.json({
+        device: { id: "speaker", is_active: true },
+        item: item("external"),
+        is_playing: true,
+      });
+    assert.equal(path, "/v1/me/player/queue");
+    if (method === "GET")
+      return Response.json({ currently_playing: item("external"), queue: queued });
+    assert.equal(method, "POST");
+    if (++writes === 1)
+      return new Response(null, { status: 429, headers: { "Retry-After": "45" } });
+    return new Response(null, { status: 503 });
+  });
+  const create = () => {
+    const spotify = new Spotify();
+    spotify.access = "mock";
+    spotify.device = "speaker";
+    spotify.expires = Infinity;
+    return build({ ...opts, spotify, dbPath: join(dir, "room.sqlite") });
+  };
+  let server = create();
+  t.after(async () => {
+    await server.app.close();
+    rmSync(dir, { recursive: true });
+  });
+  let h = browser(server, true);
+  const guest = browser(server);
+  await h.req("/host");
+  await h.post("start", { name: "Retry" });
+  await guest.post("join", { name: "Sam" });
+  await guest.post("add", { input: "spotify:track:" + song });
+  await server.tick();
+  const first = await h.state();
+  assert.equal(first.deliveryStatus, "waiting");
+  assert.equal((await guest.state()).deliveryStatus, undefined);
+  const before = calls;
+  now += 44000;
+  await server.tick();
+  assert.equal(calls, before);
+  now += 1000;
+  await server.tick();
+  assert.equal(writes, 1);
+  now += 10000;
+  await server.tick();
+  assert.equal(writes, 2);
+  assert.equal((await h.state()).deliveryStatus, "waiting");
+  await server.app.close();
+  server = create();
+  h = browser(server, true);
+  await h.req("/host");
+  for (const delay of [0, 10000, 10000]) {
+    now += delay;
+    await server.tick();
+    assert.equal(writes, 2);
+  }
+  queued = [item(song)];
+  now += 10000;
+  await server.tick();
+  const recovered = await h.state();
+  assert.equal(recovered.deliveryStatus, "queued");
+  assert.deepEqual(recovered.locked, first.locked);
+  assert.equal(writes, 2);
+});
+
+test("private playback recognizes a delayed alternate release after a timeout", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const device = { id: sp.device, is_private_session: true, is_active: true };
+  const alternate = { ...item("alternate"), explicit: false, duration_ms: 200050 };
+  let current = item("external"), queue = [], reads = 0, writes = 0;
+  sp.api = async (path, method) => {
+    if (path === "me/player") return { device, item: null };
+    if (path === "me/player/queue") {
+      reads++;
+      return { currently_playing: current, queue };
+    }
+    assert.equal(method, "POST");
+    writes++;
+    throw Object.assign(Error("timeout"), { uncertain: true });
+  };
+  const p = party("Private");
+  const key = add(p, "Sam", {
+    id: "requested", title: "Track", artist: "Artist", ms: 200000,
+    explicit: false, isrc: "test-requested",
+  });
+  const poll = async () => {
+    now += 10000;
+    await sp.sync(p, () => {});
+  };
+  await poll();
+  current = item("unexpected");
+  await poll();
+  queue = [alternate];
+  await poll();
+  assert.equal(p.recovery.status, "queued");
+  assert.deepEqual(sp.preview.tracks, []);
+  current = alternate;
+  queue = [];
+  await poll();
+  assert.equal(p.current.key, key);
+  assert.equal(p.current.by, "Sam");
+  assert.equal(p.locked, null);
+  assert.equal(p.recovery, undefined);
+  assert.equal(reads, 4);
+  assert.equal(writes, 1);
 });

@@ -30,7 +30,7 @@ npm run demo
 ```
 
 1. Open the [host dashboard](http://127.0.0.1:27173/host) on the host computer.
-2. Open the [room display](http://127.0.0.1:27173/display) on the host computer. For a shared view, move the window to a second screen and select **Fullscreen**. Use the QR button and the participant count in the display header to show or hide the invitation and people list independently.
+2. Select **Display** in the top right of the host or guest page to open the room display in a new tab. On another device on the same network, open the guest address and select **Display** without joining. Choose **Fullscreen** for a shared screen. Use the QR button and the participant count in the display header to show or hide the invitation and people list independently.
 3. Scan the QR code or open the address shown below it. On the host computer, click **Join from this computer**. Use a separate browser profile for each participant.
 4. Enter a nickname and select **Join party**. Open **Add song** and choose an available demo track. Check **Only my songs** to filter the queue and history. Skip a track from the host dashboard to see all three views update.
 
@@ -92,7 +92,7 @@ FairQueue caches up to 100 searches across the room for up to five minutes and r
 
 ## Host and network setup
 
-Keep the host computer awake during a party. Allow incoming Node.js connections on your private network if your firewall prompts you. The server listens on all IPv4 interfaces, using port 27173 by default. Host controls require a loopback connection and a local session cookie. FairQueue hosts one party at a time. The guest URL and QR code stay the same as long as the host’s LAN address and port stay the same. Anyone who can reach the server can see the active party’s name, participant count and whether joining is open. Guests need to join to see the queue and history. LAN traffic is plain HTTP. Keep the port off the public internet.
+Keep the host computer awake during a party. Allow incoming Node.js connections on your private network if your firewall prompts you. The server listens on all IPv4 interfaces, using port 27173 by default. Host controls require a loopback connection and a local session cookie. FairQueue hosts one party at a time. The guest URL and QR code stay the same as long as the host’s LAN address and port stay the same. Anyone who can reach the server can open `/display` to see current playback, upcoming tracks, participant names and request counts, even when joining is locked. Guests must join to request songs or view history. LAN traffic is plain HTTP. Keep the port off the public internet.
 
 If the phone cannot join, check that it is on the same Wi-Fi and that client isolation is off. Compare the printed address to the host computer’s Wi-Fi IPv4 address. Set `LAN_IP` in `.env` and restart if a VPN or another interface was selected. If you change `PORT`, use the new port in the host and display URLs. FairQueue uses that port in its [loopback redirect URI](https://developer.spotify.com/personal/documentation/web-api/concepts/redirect_uri) automatically.
 

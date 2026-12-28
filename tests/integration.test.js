@@ -33,6 +33,35 @@ function browser({ app, local, lan }, admin = false) {
   };
 }
 const opts = { ip: "192.168.1.2", timers: false };
+test("the LAN display works without joining and never grants host access", async (t) => {
+  const server = build({ ...opts, mock: true });
+  t.after(() => server.app.close());
+  const h = browser(server, true), screen = browser(server);
+  for (const client of [h, screen]) {
+    const page = await client.req("/display");
+    assert.equal(page.statusCode, 200);
+    assert.equal(page.headers["set-cookie"], undefined);
+    assert.equal((await client.post("pause")).statusCode, 400);
+  }
+  await h.req("/host");
+  await h.post("open");
+  assert.equal((await screen.req("/qr")).statusCode, 200);
+  const display = async (client) => (await client.req("/state?display=1")).json();
+  for (const client of [screen, h]) {
+    const s = await display(client);
+    assert.equal(s.host, false);
+    assert.equal(s.invite, server.lan + "/");
+    assert.ok(s.current && s.queue.length);
+    assert.ok(s.people.every((u) => Number.isInteger(u.total) && !u.session));
+    for (const key of ["history", "settings", "devices", "addresses", "me", "error"])
+      assert.equal(s[key], undefined);
+  }
+  assert.equal((await screen.state()).queue, undefined);
+  assert.equal((await screen.post("add", { input: "demo19" })).statusCode, 400);
+  await h.post("end");
+  assert.equal((await display(screen)).queue, undefined);
+});
+
 test("the guest address follows the active party and respects locked joins", async (t) => {
   const server = build(opts);
   t.after(() => server.app.close());

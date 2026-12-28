@@ -91,8 +91,11 @@ export function build({
     host: host(req),
     guest: hash(cookies(req).guest || ""),
   });
+  // A display is always read-only, even in a browser with a host cookie.
+  const viewer = (req) =>
+    req.query.display === "1" ? { display: true } : identity(req);
   function view(who) {
-    const u = p?.people.find((u) => !u.removed && u.session === who.guest);
+    const u = who.guest && p?.people.find((u) => !u.removed && u.session === who.guest);
     const result = {
       mock,
       connected: !!api.access,
@@ -111,17 +114,18 @@ export function build({
         simulation,
         addresses: interfaces.map((i) => i.address),
       });
-    if (result.active && !who.host && !u)
+    const showPeople = who.host || who.display;
+    if (result.active && !showPeople && !u)
       return {
         ...result,
         name: p.name,
         open: p.open,
         participantCount: p.people.filter((person) => !person.removed).length,
       };
-    if (p && (who.host || (u && !p.ended))) {
+    if (p && (who.host || (result.active && (who.display || u)))) {
       // Count surviving requests, including skips omitted from public history.
       const totals = new Map();
-      if (who.host) {
+      if (showPeople) {
         for (const track of [p.current, p.locked, ...p.pending, ...p.history]) {
           if (track?.by) totals.set(track.by, (totals.get(track.by) ?? 0) + 1);
         }
@@ -130,7 +134,7 @@ export function build({
         name: p.name,
         open: p.open,
         people: p.people.map(({ id, name, color, removed }) => ({
-          total: who.host ? (totals.get(id) ?? 0) : undefined,
+          total: showPeople ? (totals.get(id) ?? 0) : undefined,
           id,
           name,
           color,
@@ -150,12 +154,15 @@ export function build({
         queue: order(p),
         spotifyPreview: api.preview?.tracks ?? [],
         spotifyPreviewPending: previewPending,
-        history: p.history.filter((t) => t.reason !== "skipped"),
-        settings: p.settings,
+        invite: showPeople ? lan + "/" : undefined,
       });
+      if (!who.display)
+        Object.assign(result, {
+          history: p.history.filter((t) => t.reason !== "skipped"),
+          settings: p.settings,
+        });
       if (who.host)
         Object.assign(result, {
-          invite: lan + "/",
           delivery: p.delivery,
           canExport: !mock && p.history.some(completedRequest),
         });
@@ -220,7 +227,7 @@ export function build({
     const file = path.includes(".") ? path.slice(1) : "index.html";
     const content = readFileSync(new URL("../public/" + file, import.meta.url));
     app.get(path, async (req, res) => {
-      if (["/host", "/display"].includes(path)) {
+      if (path === "/host") {
         check(
           req.localHost,
           "Open this page on the host computer using 127.0.0.1.",
@@ -237,15 +244,15 @@ export function build({
       "cache-control": "no-cache",
       connection: "keep-alive",
     });
-    const who = identity(req);
+    const who = viewer(req);
     if (!clients.size && !skip) nextPoll = 0;
     clients.set(res.raw, who);
     res.raw.on("close", () => clients.delete(res.raw));
     res.raw.write("data: " + JSON.stringify(view(who)) + "\n\n");
   });
-  app.get("/state", async (req) => view(identity(req)));
+  app.get("/state", async (req) => view(viewer(req)));
   app.get("/qr", async (req, res) => {
-    check(host(req) && p, "Host only.");
+    check(p && !p.ended, "No active party.");
     return res
       .type("image/png")
       .send(await QRCode.toBuffer(lan + "/", { width: 360, margin: 3 }));
@@ -727,7 +734,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       "\nHost    " +
       local +
       "/host\nDisplay " +
-      local +
+      lan +
       "/display\nGuests  " +
       lan +
       "/",

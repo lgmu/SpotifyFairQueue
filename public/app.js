@@ -708,9 +708,11 @@ function render(live = false) {
   session.textContent = inParty ? s.name : "";
   session.title = session.textContent;
   if (!inParty) $("#playback").replaceChildren();
+  const displayLink = '<a class="button header-action" target="_blank" rel="noopener" href="/display" title="Display" aria-label="Display">' + icon("display") + "</a>";
   $("#top").innerHTML =
     `${s.mock ? '<span class="badge">Demo</span>' : ""}${s.active && s.name ? peopleControls(users) : ""}
-${guest && inParty ? person(s.me) : ""}${host ? '<a class="button header-action" target="_blank" href="/display" title="Display" aria-label="Display">' + icon("display") + "</a>" + small("settings", "Settings", "settings", "", "header-action") : display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}`;
+${guest && inParty ? person(s.me) : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : displayLink}
+${host ? small("settings", "Settings", "settings", "", "header-action") : ""}`;
   if (!inParty) {
     stopMotion();
     // Keep the nickname field focused when other people join.
@@ -763,7 +765,7 @@ if (guest)
   }, 60000);
 function connect() {
   stream?.close();
-  stream = new EventSource("/events");
+  stream = new EventSource(display ? "/events?display=1" : "/events");
   stream.onmessage = (e) => {
     const next = JSON.parse(e.data);
     refreshPreview(next);
@@ -783,7 +785,7 @@ function connect() {
       (state.device !== pendingVolume.device || !state.active)
     )
       pendingVolume = null;
-    if (!guest && !state.host) {
+    if (host && !state.host) {
       stream.close();
       location.reload();
       return;

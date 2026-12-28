@@ -460,6 +460,7 @@ progress {
   display: block;
   border: none;
   appearance: none;
+  accent-color: var(--accent);
   background: #ffffff29;
   border-radius: 8px;
   overflow: hidden;
@@ -468,6 +469,9 @@ progress::-webkit-progress-bar {
   background: transparent;
 }
 progress::-webkit-progress-value {
+  background: var(--accent);
+}
+progress::-moz-progress-bar {
   background: var(--accent);
 }
 .times,
@@ -1373,6 +1377,17 @@ button.device {
   margin: 0;
   gap: 6px;
 }
+.playback-output .primary {
+  background: #f5f5f5;
+  color: #181818;
+}
+.playback-output .primary:hover {
+  background: white;
+}
+.playback-output .volume svg,
+.playback-output .output > svg:first-child {
+  color: #d5d5d8;
+}
 .playback-output > button {
   grid-column: 3;
   justify-self: end;
@@ -1394,7 +1409,7 @@ button.device {
   color: var(--dim);
 }
 .volume input {
-  --rail: linear-gradient(to right, var(--accent) var(--level), #ffffff38 var(--level));
+  --rail: linear-gradient(to right, #f5f5f5 var(--level), #ffffff38 var(--level));
   --thumb: transparent;
   appearance: none;
   width: 100%;

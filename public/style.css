@@ -1733,6 +1733,20 @@ button.device {
     scroll-snap-align: start;
     align-content: center;
   }
+  .display .display-list .song:has(.delivery) {
+    display: grid;
+    grid-template-columns: minmax(0, auto) max-content;
+    justify-content: start;
+    column-gap: 0.6em;
+    align-items: baseline;
+  }
+  .display .display-list .song strong {
+    grid-column: 1 / -1;
+  }
+  .display .display-list .delivery {
+    font-size: 0.7em;
+    white-space: nowrap;
+  }
   .display .display-list > article {
     padding-block: 0;
   }

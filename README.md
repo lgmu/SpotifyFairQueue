@@ -78,7 +78,7 @@ FairQueue caches up to 100 searches across the room for up to five minutes and r
 
 ## During the party
 
-**Next from FairQueue** shows guest requests. Below it, **Next from Spotify** shows up to four other upcoming songs from the active device when available, including during Private Session. The room can see this read-only preview even while requests are queued. Previewing a song takes no turn and adds nothing to history or exports.
+**Next from FairQueue** shows guest requests. Below it, **Next from Spotify** shows up to four other upcoming songs from the active device when available, including during Private Session. The room can see this read-only preview even while requests are queued. When Spotify shows other items ahead of the locked request, all three pages show its Spotify queue position. Each preview song ahead of the request shows “Up next – manually queued”, “#2 – manually queued”, and so on. FairQueue infers these labels from queue order because Spotify does not report how songs were added. Previewing a song takes no turn and adds nothing to history or exports.
 
 - **Automatic fair rotation** gives priority to guests who haven’t had a turn in the current round. It preserves each guest’s song order and avoids consecutive turns whenever another guest has a pending request. New guests can enter the current round. A locked song counts as a turn. With rotation off, FairQueue takes the first pending request. Positions and wait times can change.
 - **Reordering** works in the full queue and in **Only my songs**. Drag a six-dot handle to another one of your slots, tap the handle to choose a position, or focus it and use the up and down arrow keys. Locked requests stay put.

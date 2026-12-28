@@ -144,8 +144,11 @@ function title(t) {
     : `<a href="https://open.spotify.com/track/${esc(t.id)}" target="_blank" rel="noopener">${txt}</a>`;
 }
 function deliveryLabel() {
+  if (state.spotifyQueuePosition > 1)
+    return `#${state.spotifyQueuePosition} in Spotify queue`;
+  if (!host || state.mock) return "";
   const status = state.connected && state.device ? state.deliveryStatus : "waiting";
-  const label = {
+  return {
     submitting: "Adding to Spotify…",
     checking: "Checking Spotify queue…",
     restoring: "Restoring to Spotify queue…",
@@ -153,10 +156,10 @@ function deliveryLabel() {
     queued: "Up next",
     behind: "Queued in Spotify",
   }[status] ?? "Checking Spotify queue…";
-  return `<small class="delivery" role="status">${label}</small>`;
 }
-function song(t, locked = false) {
-  return `${cover(t)}<div class="song"><strong title="${esc(t.title)}">${title(t)}</strong><span title="${esc(t.artist)}">${esc(t.artist)}</span>${locked && host && !state.mock ? deliveryLabel() : ""}</div>`;
+function song(t, label = "") {
+  const hint = label ? `<small class="delivery" role="status">${esc(label)}</small>` : "";
+  return `${cover(t)}<div class="song"><strong title="${esc(t.title)}">${title(t)}</strong><span title="${esc(t.artist)}">${esc(t.artist)}</span>${hint}</div>`;
 }
 const all = () => [state.locked, ...state.queue].filter(Boolean);
 function playbackControls(track) {
@@ -353,7 +356,7 @@ ${
       const fixed = !history && state.locked && t.key === state.locked.key;
       const minePending = guest && t.by === state.me && !history && !fixed;
       const key = history ? `history:${index}:${t.id}` : `fair:${t.key}`;
-      return `<article data-queue-key="${esc(key)}"><span class="num">${fixed ? '<span title="Locked request">' + icon("lock") + "</span>" : history ? index + 1 : list.indexOf(t) + 1}</span>${song(t, fixed)}${person(t.by)}
+      return `<article data-queue-key="${esc(key)}"><span class="num">${fixed ? '<span title="Locked request">' + icon("lock") + "</span>" : history ? index + 1 : list.indexOf(t) + 1}</span>${song(t, fixed ? deliveryLabel() : "")}${person(t.by)}
 <span class="duration">${time(t.ms)}</span>
 ${minePending || (host && !history && !fixed) ? `<div class="actions">${minePending ? small("reorder", "Drag or choose a position for " + t.title, "grip", t.key, "grip") : ""}${small("remove", "Remove", "close", t.key)}</div>` : ""}</article>`;
     })
@@ -387,6 +390,10 @@ function updateDisplayQueue() {
   list.onscroll = first && requests ? updateHeading : null;
   updateHeading();
 }
+function manualQueueLabel(position) {
+  if (!position || heldPreview) return "";
+  return `${position === 1 ? "Up next" : "#" + position} – manually queued`;
+}
 function spotifyPreview(tracks) {
   const old = [...main.querySelectorAll(".spotify-preview")];
   // Prefer the longest surviving suffix. For A B A → B A C, keep the second A.
@@ -404,7 +411,7 @@ function spotifyPreview(tracks) {
 ${tracks
   .map(
     (t, index) =>
-      `<article class="spotify-preview" data-track="${esc(t.id)}" data-queue-key="${keys[index]}"><span class="num">${index + 1}</span>${song(t)}<span class="duration">${time(t.ms)}</span></article>`,
+      `<article class="spotify-preview" data-track="${esc(t.id)}" data-queue-key="${keys[index]}"><span class="num">${index + 1}</span>${song(t, manualQueueLabel(t.manualPosition))}<span class="duration">${time(t.ms)}</span></article>`,
   )
   .join("")}`;
 }

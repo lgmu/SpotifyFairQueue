@@ -161,6 +161,7 @@ export function build({
         locked: p.locked,
         queue: order(p),
         spotifyPreview: api.preview?.tracks ?? [],
+        spotifyQueuePosition: api.preview?.position,
         spotifyPreviewPending: previewPending,
         invite: showPeople ? lan + "/" : undefined,
       });

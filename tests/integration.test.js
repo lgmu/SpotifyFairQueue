@@ -282,11 +282,21 @@ test("background recovery restores a missing request after an unexpected track",
   const { locked } = await poll();
   current = "unexpected";
   queued = [item("manual"), item(song)];
-  assert.equal((await poll()).deliveryStatus, "behind");
+  const behind = await poll();
+  assert.equal(behind.deliveryStatus, "behind");
+  const display = (await browser(server).req("/state?display=1")).json();
+  for (const view of [behind, await g.state(), display]) {
+    assert.equal(view.spotifyQueuePosition, 2);
+    assert.equal(view.spotifyPreview[0].id, "manual");
+    assert.equal(view.spotifyPreview[0].manualPosition, 1);
+  }
   assert.equal(writes, 1);
   current = "manual";
   queued = [item(song)];
-  assert.equal((await poll()).deliveryStatus, "queued");
+  const next = await poll();
+  assert.equal(next.deliveryStatus, "queued");
+  assert.equal(next.spotifyQueuePosition, 1);
+  assert.deepEqual(next.spotifyPreview, []);
   assert.equal(writes, 1);
   current = "unexpected-again";
   queued = [];
@@ -302,6 +312,19 @@ test("background recovery restores a missing request after an unexpected track",
   assert.equal(played.locked, null);
   assert.equal(played.current.key, locked.key);
   assert.equal(writes, 2);
+});
+
+test("manual hints use Spotify positions and stop at the reserved song", () => {
+  const sp = new Spotify();
+  const queue = [
+    item("first"), item("second"), { type: "episode" }, item("fourth"),
+    item("reserved"), item("after"),
+  ];
+  sp.previewQueue({}, null, { queue }, 5);
+  assert.deepEqual(
+    sp.preview.tracks.map((t) => [t.id, t.manualPosition]),
+    [["first", 1], ["second", 2], ["fourth", 4], ["after", undefined]],
+  );
 });
 
 test("timeout recovery checks the entire queue and requires consecutive reliable misses", async (t) => {
@@ -334,6 +357,8 @@ test("timeout recovery checks the entire queue and requires consecutive reliable
   queue = [...Array(8).fill(item("other")), item("later")];
   await sync(2000);
   assert.equal(saved.recovery.status, "behind");
+  assert.equal(sp.preview.position, 9);
+  assert.deepEqual(sp.preview.tracks.map((t) => t.manualPosition), [1, 2, 3, 4]);
   queue = [];
   await sync(16000);
   queue = null;

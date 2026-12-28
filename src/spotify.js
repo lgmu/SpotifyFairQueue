@@ -436,22 +436,35 @@ export class Spotify {
       });
     return playlist.external_urls.spotify;
   }
-  previewQueue(p, item, data) {
+  previewQueue(p, item, data, position) {
     const limit = 4;
-    const tracks =
+    const tracks = [];
+    if (
       Array.isArray(data?.queue) &&
       (!data.currently_playing ||
         sameRecording(item, trackInfo(data.currently_playing)))
-        ? data.queue.filter(playable).slice(0, limit + 1).map(trackInfo)
-        : [];
-    // The submitted request appears in both queues. Keep any later repeats.
-    if (p.locked && p.delivery === "sent") {
-      const index = tracks.findIndex(
-        (track) => sameRecording(p.locked, track) || matchesQueueRelease(p, track),
-      );
-      if (index >= 0) tracks.splice(index, 1);
+    ) {
+      // Preserve Spotify positions even when the preview skips episodes.
+      let hideRequest = !position && p.locked && p.delivery === "sent";
+      for (const [index, entry] of data.queue.entries()) {
+        const slot = index + 1;
+        if (slot === position || !playable(entry)) continue;
+        const track = trackInfo(entry);
+        // Without a confirmed position, hide only the first matching request.
+        if (hideRequest && (sameRecording(p.locked, track) || matchesQueueRelease(p, track))) {
+          hideRequest = false;
+          continue;
+        }
+        if (slot < position) track.manualPosition = slot;
+        tracks.push(track);
+        if (tracks.length === limit) break;
+      }
     }
-    this.preview = { tracks: tracks.slice(0, limit), expires: Date.now() + 15000 };
+    this.preview = {
+      tracks,
+      position,
+      expires: Date.now() + 15000,
+    };
   }
   // The server serializes playback updates with guest mutations.
   async sync(p, save, observed = () => {}, skippedFrom = null) {
@@ -552,9 +565,10 @@ export class Spotify {
     if (this.retry > Date.now()) return;
     if (!snapshot && !verify && this.preview?.expires > Date.now()) return;
     snapshot ??= await this.api("me/player/queue").catch(() => null);
-    if (p.locked)
-      await this.reconcileReservation(p, save, snapshot, canSubmit, device);
-    this.previewQueue(p, item, snapshot);
+    const position = p.locked
+      ? await this.reconcileReservation(p, save, snapshot, canSubmit, device)
+      : undefined;
+    this.previewQueue(p, item, snapshot, position);
   }
 
   async reconcileReservation(p, save, snapshot, canSubmit, device) {
@@ -588,7 +602,7 @@ export class Spotify {
       p.delivery = "sent";
       recovery.status = position === 0 ? "queued" : "behind";
       recovery.missing = 0;
-      return;
+      return position + 1;
     }
     if (
       !canSubmit ||

@@ -1528,3 +1528,122 @@ test("a slow switch waits through a missing player without resending the transfe
   assert.equal(writes, 1);
   assert.equal(sp.device, "new");
 });
+
+test("skip voting counts joined participants once and waits for Spotify to change tracks", async (t) => {
+  let now = 100000, skips = 0;
+  t.mock.method(Date, "now", () => now);
+  const spotify = new Spotify();
+  spotify.access = "test";
+  spotify.device = "speaker";
+  spotify.api = async (path, method) => {
+    if (method === "POST") {
+      assert.match(path, /^me\/player\/next\?/);
+      skips++;
+      return;
+    }
+    return {
+      device: { id: "speaker" },
+      item: item(skips ? "new" : "old"),
+      is_playing: true,
+      progress_ms: 10000,
+    };
+  };
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true);
+  await h.req("/host");
+  await h.post("start", { name: "Friday" });
+  await server.tick();
+  const guests = [];
+  for (const name of ["Sam", "Jo", "Kim", "Pat"]) {
+    const g = browser(server);
+    await g.post("join", { name });
+    guests.push(g);
+  }
+  const [a, b, c, d] = guests;
+  const { id, total, required } = (await h.state()).vote;
+  assert.equal(total, 4);
+  assert.equal(required, 3);
+  const vote = (g, value = true) => g.post("vote", { id, value });
+  assert.equal((await vote(h)).statusCode, 400);
+  await vote(a);
+  await vote(a);
+  assert.equal((await a.state()).vote.voted, true);
+  assert.equal((await b.state()).vote.voted, false);
+  assert.equal((await h.state()).vote.count, 1);
+  await vote(a, false);
+  assert.equal((await h.state()).vote.count, 0);
+  await vote(a);
+  await vote(b);
+  assert.equal(skips, 0);
+  const display = (await h.req("/state?display=1")).json();
+  assert.deepEqual(display.vote, { id, count: 2, total, required, skipping: false });
+  await Promise.all([vote(c), vote(d)]);
+  assert.equal(skips, 1);
+  assert.equal((await h.state()).vote.skipping, true);
+  now += 300;
+  await server.tick();
+  assert.equal((await h.state()).current.id, "new");
+  assert.equal((await vote(a)).statusCode, 400);
+  assert.equal((await h.state()).vote.count, 0);
+});
+
+test("unanimity, leaving, kicking and settings changes update skip votes", async (t) => {
+  const server = build({ ...opts, mock: true });
+  t.after(() => server.app.close());
+  const h = browser(server, true), a = browser(server), b = browser(server);
+  await h.req("/host");
+  for (const user of (await h.state()).people) await h.post("kick", { id: user.id });
+  await a.post("join", { name: "Sam" });
+  await b.post("join", { name: "Jo" });
+  const setting = (key, value) => h.post("settings", { key, value });
+  for (const value of [-1, 101, 2.5])
+    assert.equal((await setting("skipPercent", value)).statusCode, 400);
+  assert.equal((await setting("skipPercent", 100)).statusCode, 200);
+  const vote = async (g) => g.post("vote", { id: (await h.state()).vote.id, value: true });
+  const original = (await h.state()).vote.id;
+  await vote(a);
+  assert.equal((await h.state()).vote.required, 2);
+  assert.equal((await a.post("add", { input: "demo19" })).statusCode, 200);
+  assert.equal((await a.post("quit")).statusCode, 200);
+  assert.equal((await a.state()).me, undefined);
+  const after = await h.state();
+  assert.equal(after.queue.length, 0);
+  assert.equal(after.vote.count, 0);
+  assert.equal(after.vote.total, 1);
+  assert.equal(after.vote.id, original);
+  assert.equal((await a.post("join", { name: "Sam" })).statusCode, 200);
+  await vote(b);
+  await setting("skipVoting", false);
+  assert.equal((await h.state()).vote, undefined);
+  assert.equal((await a.post("vote", { id: original, value: true })).statusCode, 400);
+  await setting("skipVoting", true);
+  assert.equal((await h.state()).vote.count, 0);
+  await vote(b);
+  await h.post("kick", { id: (await a.state()).me });
+  assert.notEqual((await h.state()).current?.id, after.current.id);
+  assert.equal((await h.state()).vote.count, 0);
+});
+
+test("a lower threshold or a non-voter quitting can pass an existing vote", async (t) => {
+  const server = build({ ...opts, mock: true });
+  t.after(() => server.app.close());
+  const h = browser(server, true), a = browser(server), b = browser(server);
+  await h.req("/host");
+  await a.post("join", { name: "Sam" });
+  await b.post("join", { name: "Jo" });
+  const percent = (value) => h.post("settings", { key: "skipPercent", value });
+  const first = (await h.state()).vote.id;
+  await a.post("vote", { id: first, value: true });
+  await percent(0);
+  const second = (await h.state()).vote.id;
+  assert.notEqual(first, second);
+  await percent(10);
+  await a.post("vote", { id: second, value: true });
+  assert.equal((await h.state()).vote.required, 2);
+  await b.post("quit");
+  const { vote } = await h.state();
+  assert.notEqual(vote.id, second);
+  assert.equal(vote.required, 1);
+  assert.equal(vote.count, 0);
+});

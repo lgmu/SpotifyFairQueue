@@ -17,6 +17,9 @@ import {
   lastPlayed,
   order,
   party,
+  removeParticipant,
+  setVote,
+  skipStatus,
   trackId,
 } from "./party.js";
 import { advance, catalog, demo } from "./demo.js";
@@ -70,6 +73,11 @@ export function build({
     : JSON.parse(db.prepare("SELECT json FROM room").get()?.json || "null");
   // Wait for a fresh player reading before advancing the progress bar.
   if (!mock && p?.current) p.current.playing = false;
+  if (p) {
+    p.settings.skipVoting ??= true;
+    p.settings.skipPercent ??= 50;
+    if (p.current) p.vote ??= { id: randomUUID(), voters: [], skipping: false };
+  }
   const save = () => {
     if (!mock) store.run(JSON.stringify(p));
   };
@@ -132,6 +140,7 @@ export function build({
       Object.assign(result, {
         name: p.name,
         open: p.open,
+        vote: skipStatus(p, u),
         people: p.people.map(({ id, name, color, removed }) => ({
           total: showPeople ? (totals.get(id) ?? 0) : undefined,
           id,
@@ -412,16 +421,17 @@ export function build({
         p.pending = [];
         break;
       case "kick": {
-        const user = p.people.find((u) => u.id === b.id);
+        const user = p.people.find((u) => !u.removed && u.id === b.id);
         check(user, "Unknown participant.");
-        user.removed = true;
-        delete user.session;
-        p.pending = p.pending.filter((t) => t.by !== b.id);
+        removeParticipant(p, user);
         break;
       }
       case "settings": {
         const s = p.settings;
-        if (["limit", "minutes", "cooldown"].includes(b.key))
+        if (b.key === "skipPercent")
+          check(Number.isInteger(b.value) && b.value >= 0 && b.value <= 100,
+            "Enter a whole percentage from 0 to 100.");
+        else if (["limit", "minutes", "cooldown"].includes(b.key))
           check(
             Number.isInteger(b.value) &&
               b.value >= (b.key === "cooldown" ? 0 : 1) &&
@@ -431,11 +441,12 @@ export function build({
           );
         else
           check(
-            ["explicit", "duplicates", "fair"].includes(b.key) &&
+            ["explicit", "duplicates", "fair", "skipVoting"].includes(b.key) &&
               typeof b.value === "boolean",
             "Invalid setting.",
           );
         s[b.key] = b.value;
+        if (b.key === "skipVoting" && !b.value && p.vote) p.vote.voters = [];
         break;
       }
       case "toggle":
@@ -467,6 +478,7 @@ export function build({
           try {
             const applied = await api.control(a, b.value, p.current?.privateAction);
             accepted = true;
+            if (a === "next" && p.vote) p.vote.skipping = true;
             const command = a === "toggle" ? applied : a;
             if (p.current?.privateSession && (command === "play" || command === "pause"))
               p.current.privateAction = command === "play" ? "pause" : "play";
@@ -556,6 +568,13 @@ export function build({
         const key = randomUUID();
         join(p, b.name).session = hash(key);
         res.header("set-cookie", cookie("guest", key) + "; Max-Age=86400");
+      } else if (a === "quit" || a === "vote") {
+        const user = p?.people.find((u) => !u.removed && u.session === who.guest);
+        check(user && !p.ended, "Join as a participant first.");
+        if (a === "quit") {
+          removeParticipant(p, user, true);
+          res.header("set-cookie", cookie("guest", "") + "; Max-Age=0");
+        } else setVote(p, user, b.id, b.value);
       } else if (
         ["preview", "add", "remove", "move", "up", "down", "catalog"].includes(
           a,
@@ -587,6 +606,22 @@ export function build({
         check(who.host, "Host only.");
         answer = await control(a, b);
         if (a === "liked") return answer;
+      }
+      if (["vote", "kick", "quit"].includes(a) ||
+          (a === "settings" && b.key === "skipPercent")) {
+        const vote = skipStatus(p);
+        if (vote && !vote.skipping && vote.required > 0 && vote.count >= vote.required) {
+          try {
+            await control("next", {});
+          } catch (e) {
+            // Keep membership/settings changes. Require a fresh vote to retry.
+            p.vote.voters = [];
+            error = "Vote skip failed. Try voting again or skip manually.";
+            push();
+            if (a === "vote") throw e;
+            return { ok: true };
+          }
+        }
       }
       push();
       return answer || { ok: true };

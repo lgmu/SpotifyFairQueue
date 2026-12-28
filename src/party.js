@@ -39,6 +39,8 @@ export function party(name) {
       minutes: 10,
       duplicates: true,
       cooldown: 60,
+      skipVoting: true,
+      skipPercent: 50,
     },
   };
 }
@@ -46,12 +48,41 @@ export function join(p, name) {
   name = label(name, 22);
   check(p.open, "Joining is closed.");
   check(
-    !p.people.some((u) => u.name.toLowerCase() === name.toLowerCase()),
+    !p.people.some((u) => !u.quit && u.name.toLowerCase() === name.toLowerCase()),
     "That name is already taken.",
   );
   const user = { id: randomUUID(), name, color: p.people.length % 8 };
   p.people.push(user);
   return user;
+}
+export function removeParticipant(p, user, quit = false) {
+  user.removed = true;
+  user.quit = quit;
+  delete user.session;
+  p.pending = p.pending.filter((t) => t.by !== user.id);
+  if (p.vote) p.vote.voters = p.vote.voters.filter((id) => id !== user.id);
+}
+export function skipStatus(p, user) {
+  if (!p.settings.skipVoting || !p.current || !p.vote) return;
+  const total = p.people.filter((u) => !u.removed).length;
+  // Strictly exceed the percentage, except that 100% means unanimity.
+  const required = Math.min(total, Math.floor(total * p.settings.skipPercent / 100) + 1);
+  return {
+    id: p.vote.id,
+    count: p.vote.voters.length,
+    total,
+    required,
+    voted: user && p.vote.voters.includes(user.id),
+    skipping: p.vote.skipping,
+  };
+}
+export function setVote(p, user, id, value) {
+  const status = skipStatus(p, user);
+  check(status && status.id === id && !status.skipping, "Voting is closed for this song.");
+  check(typeof value === "boolean", "Invalid vote.");
+  if (value === status.voted) return;
+  if (value) p.vote.voters.push(user.id);
+  else p.vote.voters = p.vote.voters.filter((voter) => voter !== user.id);
 }
 export function lastPlayed(p, track) {
   return p.history.find((t) => sameRecording(t, track))?.ended;
@@ -126,6 +157,7 @@ export function failReservation(p) {
 export function transition(p, track, reason = "played") {
   if (p.current) p.history.unshift({ ...p.current, ended: Date.now(), reason });
   p.current = track;
+  p.vote = track ? { id: randomUUID(), voters: [], skipping: false } : null;
   if (p.locked && track?.key === p.locked.key) clearReservation(p);
 }
 export function edit(p, key, action, user, host, target) {

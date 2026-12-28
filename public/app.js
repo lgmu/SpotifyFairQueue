@@ -245,6 +245,17 @@ const playingWave = `<svg class="playing-wave" viewBox="0 0 24 24" aria-hidden="
   <path d="M2 9v6"/><path d="M7 5v14"/><path d="M12 2v20"/>
   <path d="M17 6v12"/><path d="M22 9v6"/>
 </svg>`;
+function skipVotes() {
+  const v = state.vote;
+  if (!v) return "";
+  const hidden = !v.total || (display && !v.count);
+  const control = guest && !v.skipping
+    ? button(v.voted ? "undo-vote" : "vote", v.voted ? "Undo" : "Skip", "", "", v.id)
+    : "";
+  return `<div class="skip-votes${hidden ? " inactive" : ""}">${control}<div role="status">
+    ${v.skipping ? "Skipping…" : `${v.count}/${v.total} voted<span> to skip</span> · ${v.required} required`}
+  </div></div>`;
+}
 function player() {
   const t = state.current;
   if (!t) {
@@ -270,7 +281,8 @@ function player() {
   return `<section class="player">${cover(t)}
 <div class="details${t?.privateSession ? " private-session" : ""}"><div class="eyebrow">${status}${state.mock || t?.privateSession ? "" : '<span class="source">· Spotify</span>'}${heart && heart.id === t?.id ? small("heart", "Liked Songs", "heart", t.id, "heart") : ""}</div>
 <h1 title="${esc(t.title)}">${title(t)}</h1><div class="artist" title="${esc(t.artist)}">${esc(t.artist)}</div><div class="credit">${t.by ? "Added by " + person(t.by) : "Playing from Spotify"}</div>${timeline}
-${playbackControls(t)}</div></section>`;
+${playbackControls(t)}${guest ? "" : skipVotes()}</div>
+${guest ? skipVotes() : ""}</section>`;
 }
 // Retain only the visible preview during a refresh. Playback and request
 // handling always use the incoming server state.
@@ -371,8 +383,8 @@ ${tracks
   .join("")}`;
 }
 const panels = { invitation: true, participants: true };
-function invite() {
-  return `<section class="invite" ${display ? 'id="invitation"' : ""} ${display && !panels.invitation ? "hidden" : ""}>
+function invite(inDialog = false) {
+  return `<section class="invite" ${inDialog ? "" : 'id="invitation"'} ${!inDialog && !panels.invitation ? "hidden" : ""}>
     <h2>Join the party</h2>
     <img src="/qr" alt="Party invitation QR code">
     <p>Scan the QR code or open <span>${esc(state.invite)}</span></p>
@@ -390,7 +402,7 @@ function panelTitle(id, label) {
 }
 function peopleControls(users) {
   const count = icon("people") + users;
-  if (!display) return `<span class="people">${count}</span>`;
+  if (guest) return `<span class="people">${count}</span>`;
   function toggle(id, label, content, cls = "") {
     const title = panelTitle(id, label);
     return `<button class="header-action ${cls}" data-a="toggle-panel" data-id="${id}"
@@ -411,7 +423,7 @@ function joinToggle() {
   </button>`;
 }
 function members() {
-  return `<section class="members" id="participants" ${display && !panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>People</h2>${host ? joinToggle() : ""}</div>${
+  return `<section class="members" id="participants" ${!panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>People</h2>${host ? joinToggle() : ""}</div>${
     state.people
       .filter((u) => !u.removed)
       .map(
@@ -726,8 +738,9 @@ function render(live = false) {
   if (!inParty) $("#playback").replaceChildren();
   const displayLink = '<a class="button header-action" target="_blank" rel="noopener" href="/display" title="Display" aria-label="Display">' + icon("display") + "</a>";
   $("#top").innerHTML =
-    `${s.mock ? '<span class="badge">Demo</span>' : ""}${s.active && s.name ? peopleControls(users) : ""}
-${guest && inParty ? person(s.me) : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : displayLink}
+    `${s.mock ? '<span class="badge">Demo</span>' : ""}${display ? "" : displayLink}
+${s.active && s.name ? peopleControls(users) : ""}
+${guest && inParty ? person(s.me) + button("quit", "Quit", "", "quit") : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}
 ${host ? small("settings", "Settings", "settings", "", "header-action") : ""}`;
   if (!inParty) {
     stopMotion();
@@ -805,7 +818,7 @@ function connect() {
       location.reload();
       return;
     }
-    if (!state.active && modal.open && guest) modal.close();
+    if ((!state.active || !state.me) && modal.open && guest) modal.close();
     syncHeart();
     stamp = Date.now();
     progress = state.current?.progress || 0;
@@ -893,13 +906,15 @@ ${[
   ["fair", "Automatic fair rotation"],
   ["duplicates", "Prevent queue duplicates"],
   ["explicit", "Allow explicit tracks"],
+  ["skipVoting", "Allow voting to skip"],
+  ["skipPercent", "Skip above (%) · 100 means everyone"],
   ["limit", "Requests per person"],
   ["minutes", "Max track length (min)"],
   ["cooldown", "Repeat cooldown (min)"],
 ]
   .map(
     ([key, name]) =>
-      `<label>${name}<input data-setting="${key}" ${typeof s[key] === "boolean" ? 'type="checkbox" ' + (s[key] ? "checked" : "") : 'type="number" value="' + s[key] + '"'}></label>`,
+      `<label>${name}<input data-setting="${key}" ${key === "skipPercent" ? 'min="0" max="100"' : ""} ${typeof s[key] === "boolean" ? 'type="checkbox" ' + (s[key] ? "checked" : "") : 'type="number" value="' + s[key] + '"'}></label>`,
   )
   .join("")}`
     : ""
@@ -1225,6 +1240,10 @@ async function clicked(a, id, buttonEl) {
       if (guest && $(".queue").getBoundingClientRect().top < 0)
         $(".queue").scrollIntoView();
       return;
+    case "vote":
+    case "undo-vote":
+      await action("vote", { id, value: a === "vote" });
+      return;
     case "settings":
       settings();
       return;
@@ -1233,7 +1252,7 @@ async function clicked(a, id, buttonEl) {
       notify("Invitation copied");
       return;
     case "qr":
-      dialog("Scan to join", invite());
+      dialog("Scan to join", invite(true));
       return;
     case "toggle-panel":
       panels[id] = !panels[id];
@@ -1373,10 +1392,11 @@ async function clicked(a, id, buttonEl) {
       return;
   }
   if (
-    ["kick", "clear", "disconnect"].includes(a) &&
+    ["kick", "quit", "clear", "disconnect"].includes(a) &&
     !confirm(
       {
         kick: "Remove this person and their pending songs?",
+        quit: "Quit the party? Your vote and unlocked requests will be removed.",
         clear: "Remove all unlocked requests?",
         disconnect: "Disconnect Spotify and forget the saved login on this computer?",
       }[a],
@@ -1466,7 +1486,7 @@ document.addEventListener("change", async (e) => {
     if (el.dataset.setting)
       await action("settings", {
         key: el.dataset.setting,
-        value: el.type === "checkbox" ? el.checked : Number(el.value),
+        value: el.type === "checkbox" ? el.checked : el.valueAsNumber,
       });
   } catch (err) {
     settings();

@@ -318,18 +318,21 @@ section.player {
   --title-size: clamp(27px, 3vw, 52px);
   grid-template-rows: var(--status-height, 20px) auto 28px 28px 4px 20px;
   align-content: center;
-  /* Reserve room for two title lines so track changes keep the queue steady. */
-  min-height: calc(140px + 2.2 * var(--title-size));
+  /* Reserve two 1.2em lines plus the padding for descenders. */
+  --title-height: calc(2.48 * var(--title-size));
+  min-height: calc(140px + var(--title-height));
   row-gap: 8px;
   align-items: center;
 }
 .host .details {
   grid-auto-rows: minmax(48px, auto);
-  min-height: calc(196px + 2.2 * var(--title-size));
+  min-height: calc(196px + var(--title-height));
 }
 .details h1 {
   margin: 0;
   font-size: var(--title-size);
+  line-height: 1.2;
+  padding-bottom: 0.08em;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -965,11 +968,11 @@ article + .spotify-heading {
   .details {
     --title-size: 24px;
     grid-template-rows: var(--status-height, 16px) auto 24px 24px 4px 20px;
-    min-height: calc(108px + 2.2 * var(--title-size));
+    min-height: calc(108px + var(--title-height));
     row-gap: 4px;
   }
   .host .details {
-    min-height: calc(160px + 2.2 * var(--title-size));
+    min-height: calc(160px + var(--title-height));
   }
   .host .player:has(.private-session) {
     display: grid;

@@ -1455,3 +1455,128 @@ button.device {
     display: none;
   }
 }
+
+/* Scale the room display from a 1680 × 945 layout. On ultrawide screens,
+   limit the scale by height so the queue stays visible below the player. */
+@media (min-width: 1680px) {
+  .display {
+    --unit: clamp(1px, min(100vw / 1680, 100vh / 945), 3px);
+    --avatar-size: calc(28 * var(--unit));
+  }
+  .display header,
+  .display main {
+    max-width: calc(2000 * var(--unit));
+  }
+  .display header {
+    min-height: calc(80 * var(--unit));
+  }
+  .display .brand {
+    font-size: calc(24 * var(--unit));
+  }
+  .display .brand svg {
+    width: calc(32 * var(--unit));
+    height: calc(32 * var(--unit));
+  }
+  .display h2,
+  .display .artist {
+    font-size: calc(21 * var(--unit));
+  }
+  .display #session {
+    padding-left: calc(16 * var(--unit));
+  }
+  .display header,
+  .display #top,
+  .display .brand {
+    gap: calc(12 * var(--unit));
+  }
+  .display #top .header-action {
+    width: auto;
+    min-width: calc(40 * var(--unit));
+    height: calc(40 * var(--unit));
+    padding-inline: calc(8 * var(--unit));
+    gap: calc(6 * var(--unit));
+    border-radius: calc(10 * var(--unit));
+  }
+  .display #top svg,
+  .display .eyebrow svg,
+  .display .num svg {
+    width: calc(18 * var(--unit));
+    height: calc(18 * var(--unit));
+  }
+  .display main {
+    padding-top: calc(20 * var(--unit));
+  }
+  .display .layout {
+    gap: calc(20 * var(--unit)) calc(24 * var(--unit));
+  }
+  .display .layout > section:not(.queue) {
+    padding: calc(24 * var(--unit));
+    border-radius: calc(16 * var(--unit));
+  }
+  .display .player {
+    gap: calc(32 * var(--unit));
+  }
+  .display .player > :is(.cover, .emptycover) {
+    max-width: calc(285 * var(--unit));
+  }
+  .display .details {
+    --title-size: calc(50 * var(--unit));
+    min-height: calc(184 * var(--unit) + var(--title-height));
+  }
+  .display .details:not(.private-session, .waiting) {
+    --status-height: calc(20 * var(--unit));
+    grid-template-rows: var(--status-height) auto repeat(2, var(--avatar-size))
+      calc(4 * var(--unit)) var(--status-height);
+  }
+  .display .details,
+  .display .person,
+  .display .credit,
+  .display .eyebrow,
+  .display .layout > .invite {
+    gap: calc(8 * var(--unit));
+  }
+  .display progress {
+    height: calc(4 * var(--unit));
+  }
+  .display .layout > .invite img {
+    width: min(87%, calc(208 * var(--unit)));
+  }
+  .display .layout > .invite p,
+  .display .members .member-row > span + span,
+  .display .badge,
+  .display .person b,
+  .display .num,
+  .display .times {
+    font-size: calc(14 * var(--unit));
+  }
+  .display .header-action,
+  .display .eyebrow,
+  .display .credit,
+  .display .skip-votes,
+  .display .sectionhead > span,
+  .display h2 span {
+    font-size: calc(16 * var(--unit));
+  }
+  .display .queue,
+  .display .queue-exit {
+    --art: calc(52 * var(--unit));
+    --number: calc(24 * var(--unit));
+  }
+  .display article {
+    font-size: calc(24 * var(--unit));
+    padding-block: calc(10 * var(--unit));
+    gap: calc(16 * var(--unit));
+  }
+  .display .song span,
+  .display .person,
+  .display .duration {
+    font-size: calc(18 * var(--unit));
+  }
+  .display .sectionhead,
+  .display .members .member-row {
+    margin-bottom: calc(12 * var(--unit));
+  }
+  .display .member-row .person + span {
+    padding-left: calc(36 * var(--unit));
+  }
+}

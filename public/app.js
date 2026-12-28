@@ -301,6 +301,7 @@ function refreshPreview(next) {
       main
         .querySelectorAll(".spotify-heading, .spotify-preview")
         .forEach((el) => el.remove());
+      if (display) updateDisplayQueue();
     }, 10000);
   }
   // A reserved FairQueue request is already excluded from Spotify's list.
@@ -323,7 +324,7 @@ function queue() {
   const history = historyOpen;
   const mine = guest && onlyMine;
   const preview = heldPreview ?? state.spotifyPreview;
-  const showPreview = !history && !mine && (heldPreview || preview?.length);
+  const showPreview = !history && !mine && preview?.length;
   const tracks = history ? state.history : list;
   const selected = mine ? tracks.filter((t) => t.by === state.me) : tracks;
   const before = list.findIndex((t) => t.by === state.me);
@@ -340,6 +341,7 @@ ${host ? button("clear", "Clear queue") + button("end", "End session", "", "dang
 ${guest ? button("request", "Add song", "add", "primary") : ""}
 </div>`
 }</div>
+${display ? '<div class="display-list" role="region" aria-label="Upcoming songs" tabindex="0">' : ""}
 ${guest ? `<label class="mine-filter"><input id="only-mine" type="checkbox" ${onlyMine ? "checked" : ""}>Only my songs</label>` : ""}
 ${guest && before >= 0 && !history ? `<p>Your next song is #${before + 1}${state.current?.privateSession ? "" : ` · about <span id="wait-minutes" data-ahead="${ahead}">${waitMinutes(ahead)}</span> min away`}</p>` : ""}
 ${
@@ -358,9 +360,30 @@ ${host && history && state.failed?.length ? `<h3>Unavailable requests</h3>
 ${state.failed.slice().reverse().map((t) =>
   `<article data-queue-key="failed:${esc(t.key)}"><span class="num">–</span>${song(t)}${person(t.by)}</article>`
 ).join("")}` : ""}
-${showPreview ? spotifyPreview(preview) : ""}</section>`;
+${showPreview ? spotifyPreview(preview) : ""}${display ? "</div>" : ""}</section>`;
 }
 let previewSerial = 0;
+function updateDisplayQueue() {
+  const list = $(".queue .display-list");
+  if (!list) return;
+  const first = list.querySelector(".spotify-preview");
+  const count = list.querySelectorAll(".spotify-preview").length;
+  list.style.setProperty("--preview-count", count);
+  const heading = $(".queue .sectionhead h2");
+  const requests = all().length;
+  function updateHeading() {
+    // offsetTop ignores the transforms used while queue rows are moving.
+    const spotify = requests && first && list.clientHeight &&
+      list.scrollTop >= first.offsetTop - 1;
+    const text = spotify ? "Next from Spotify " : "Next from FairQueue ";
+    if (heading.firstChild.nodeValue !== text) {
+      heading.firstChild.nodeValue = text;
+      heading.querySelector("span").textContent = spotify ? count : requests;
+    }
+  }
+  list.onscroll = first && requests ? updateHeading : null;
+  updateHeading();
+}
 function spotifyPreview(tracks) {
   const old = [...main.querySelectorAll(".spotify-preview")];
   // Prefer the longest surviving suffix. For A B A → B A C, keep the second A.
@@ -423,7 +446,8 @@ function joinToggle() {
   </button>`;
 }
 function members() {
-  return `<section class="members" id="participants" ${!panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>People</h2>${host ? joinToggle() : ""}</div>${
+  return `<section class="members" id="participants" ${!panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>People</h2>${host ? joinToggle() : ""}</div>
+${display ? '<div class="display-list" role="region" aria-label="People" tabindex="0">' : ""}${
     state.people
       .filter((u) => !u.removed)
       .map(
@@ -431,7 +455,7 @@ function members() {
           `<div class="member-row" data-member="${esc(u.id)}">${person(u.id)}<span>${all().filter((t) => t.by === u.id).length} in queue (${u.total} total)</span>${host ? small("kick", "Remove participant", "close", u.id) : ""}</div>`,
       )
       .join("") || "<p>Waiting for guests</p>"
-  }</section>`;
+  }${display ? "</div>" : ""}</section>`;
 }
 function form(a, placeholder, value = "") {
   return `<form data-form="${a}"><input required maxlength="${a === "join" ? 22 : 32}" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(value)}"><button class="primary">${{ start: "Start party", join: "Join party", rename: "Rename" }[a]}</button></form>`;
@@ -482,7 +506,7 @@ function patchSections(parent, next) {
     if (!el) return fresh;
     if (
       el.matches(
-        ".layout, .player, .details, .queue, .spotify-heading, article[data-queue-key], .members, .members .sectionhead",
+        ".layout, .player, .details, .queue, .display-list, .spotify-heading, article[data-queue-key], .members, .members .sectionhead",
       )
     ) {
       if (el.className !== fresh.className) el.className = fresh.className;
@@ -520,6 +544,7 @@ function stopQueueMotion() {
     if (el.classList.contains("queue-exit")) el.remove();
   }
   queueAnimations.clear();
+  delete main.dataset.queueMoving;
 }
 function stopMotion() {
   stopQueueMotion();
@@ -537,11 +562,12 @@ function animateRow(el, frames, duration) {
   animation.onfinish = () => {
     if (queueAnimations.get(el) !== animation) return;
     queueAnimations.delete(el);
+    if (!queueAnimations.size) delete main.dataset.queueMoving;
     if (el.classList.contains("queue-exit")) el.remove();
   };
 }
 
-const queueItems = ".queue > :is([data-queue-key], .spotify-heading)";
+const queueItems = ".queue :is([data-queue-key], .spotify-heading)";
 const visible = (rect) => rect.bottom > 0 && rect.top < innerHeight;
 // Overlay scrollbars can flash on a resize even when nobody is scrolling.
 // Leave conventional scrollbars and their reserved space alone.
@@ -563,7 +589,7 @@ function measureQueue(next, animate) {
     return;
 
   if (
-    rows.length !== incoming.length &&
+    !display && rows.length !== incoming.length &&
     document.documentElement.clientWidth === innerWidth
   ) {
     document.documentElement.classList.add("queue-resizing");
@@ -573,6 +599,7 @@ function measureQueue(next, animate) {
   if (!animate) return;
   const keys = new Set(incoming.map(key));
   const before = new Map();
+  const clip = display && $(".queue .display-list")?.getBoundingClientRect();
   for (const row of rows) {
     const rect = row.getBoundingClientRect();
     const leaving = !keys.has(key(row));
@@ -581,7 +608,9 @@ function measureQueue(next, animate) {
       rect,
       top: row.offsetTop,
       opacity: queueAnimations.has(row) ? Number(style.opacity) : 1,
-      columns: leaving && visible(rect) ? style.gridTemplateColumns : null,
+      columns: leaving && visible(rect) &&
+        (!clip?.height || (rect.top >= clip.top - 1 && rect.bottom <= clip.bottom + 1))
+        ? style.gridTemplateColumns : null,
     });
   }
   return before;
@@ -600,6 +629,7 @@ function fadeOutRow(row, { rect, columns, opacity }) {
     left: rect.left + "px",
     top: rect.top + "px",
     width: rect.width + "px",
+    height: rect.height + "px",
     gridTemplateColumns: columns,
   });
   document.body.append(copy);
@@ -718,11 +748,21 @@ function patchParty(html, live) {
     animate && changed && track && player.dataset.track
       ? measurePlayer(player)
       : null;
+  // Measure from the top when returning from a scrolled preview, so rows
+  // only move by their change in queue position.
+  if (display && changed) $(".queue .display-list").scrollTop = 0;
   const before =
     updating && !historyOpen ? measureQueue(template.content, animate) : null;
+  // Snap targets follow animated transforms. Suspend snapping before moving
+  // rows and restore it once the last animation finishes.
+  if (display && before) main.dataset.queueMoving = "";
   patchSections(main, template.content);
+  if (display) updateDisplayQueue();
   main.querySelector(".player").dataset.track = track;
-  if (before) animateQueue(before);
+  if (before) {
+    animateQueue(before);
+    if (!queueAnimations.size) delete main.dataset.queueMoving;
+  }
   if (fields) crossfadePlayer(player, fields);
 }
 function render(live = false) {

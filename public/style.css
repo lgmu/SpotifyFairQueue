@@ -875,6 +875,10 @@ article + .spotify-heading {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 761px) {
+  /* Reserve the vote line as well as both title lines across track changes. */
+  .display .details {
+    min-height: calc(184 * var(--unit, 1px) + var(--title-height));
+  }
   .layout > .queue {
     grid-column: 1;
   }
@@ -1521,7 +1525,6 @@ button.device {
   }
   .display .details {
     --title-size: calc(50 * var(--unit));
-    min-height: calc(184 * var(--unit) + var(--title-height));
   }
   .display .details:not(.private-session, .waiting) {
     --status-height: calc(20 * var(--unit));
@@ -1578,5 +1581,98 @@ button.device {
   }
   .display .member-row .person + span {
     padding-left: calc(36 * var(--unit));
+  }
+}
+
+/* Keep the ordinary page flow on phones and short windows. */
+.display .display-list {
+  display: contents;
+}
+@media (min-width: 761px) and (min-height: 660px) {
+  .display:has(.layout) {
+    display: grid;
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .display header,
+  .display main {
+    margin-block: 0;
+  }
+  .display main {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    padding-bottom: 1vh;
+  }
+  .display .layout,
+  .display .queue,
+  .display .members:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .display .queue {
+    --row: max(73px, calc(3.66vw + 25px));
+    padding-bottom: 0;
+  }
+  .display .members {
+    --row: max(60px, calc(38px + 1.31vw));
+    align-self: stretch;
+  }
+  .display .display-list {
+    display: block;
+    margin: 0;
+    min-height: 0;
+    height: 100%;
+    /* Use the same step for the viewport and snap targets. */
+    height: max(var(--row), round(down, 100%, var(--row)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+  }
+  .display .display-list::-webkit-scrollbar {
+    display: none;
+  }
+  .display .queue .display-list {
+    position: relative;
+    overflow-anchor: none;
+  }
+  .display [data-queue-moving] .queue .display-list {
+    scroll-snap-type: none;
+  }
+  /* Let the first Spotify song reach the heading even with a short preview. */
+  .display .display-list:has(article + .spotify-heading)::after {
+    content: "";
+    display: block;
+    height: max(0px, 100% - var(--preview-count) * var(--row));
+  }
+  .display .display-list > * {
+    height: var(--row);
+    margin-block: 0;
+    scroll-snap-align: start;
+    align-content: center;
+  }
+  .display .display-list > article {
+    padding-block: 0;
+  }
+  .display .display-list > article + .spotify-heading {
+    scroll-snap-align: none;
+  }
+  .display .members .member-row {
+    margin-bottom: 0;
+    gap: 0 8px;
+  }
+  .display .members .member-row > span + span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (min-width: 1680px) and (min-height: 660px) {
+  .display .queue {
+    --row: calc(82 * var(--unit));
+  }
+  .display .members {
+    --row: calc(60 * var(--unit));
   }
 }

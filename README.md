@@ -34,6 +34,8 @@ npm run demo
 3. Scan the QR code or open the address shown below it. On the host computer, click **Join from this computer**. Use a separate browser profile for each participant.
 4. Enter a nickname and select **Join party**. Open **Add song** and choose an available demo track. Check **Only my songs** to filter the queue and history. Skip a track from the host dashboard to see all three views update.
 
+On a desktop room display, the queue and people list scroll independently and snap to whole rows. The player and invitation stay visible. When the song changes, the queue returns to the top. Phones and short windows use normal page scrolling.
+
 Demo mode is silent. It uses fictional tracks, original vector covers, simulated progress and occasional automatic requests. Click **Auto requests on** to stop simulated submissions. Demo data lives in memory and resets when you restart. Stop the server with Ctrl+C before switching modes.
 
 ## Play through your Spotify account
@@ -76,7 +78,7 @@ FairQueue caches up to 100 searches across the room for up to five minutes and r
 
 ## During the party
 
-**Next from FairQueue** shows guest requests. Below it, **Next from Spotify** shows up to five other upcoming songs from the active device when available, including during Private Session. The room can see this read-only preview even while requests are queued. Previewing a song takes no turn and adds nothing to history or exports.
+**Next from FairQueue** shows guest requests. Below it, **Next from Spotify** shows up to four other upcoming songs from the active device when available, including during Private Session. The room can see this read-only preview even while requests are queued. Previewing a song takes no turn and adds nothing to history or exports.
 
 - **Automatic fair rotation** gives priority to guests who haven’t had a turn in the current round. It preserves each guest’s song order and avoids consecutive turns whenever another guest has a pending request. New guests can enter the current round. A locked song counts as a turn. With rotation off, FairQueue takes the first pending request. Positions and wait times can change.
 - **Reordering** works in the full queue and in **Only my songs**. Drag a six-dot handle to another one of your slots, tap the handle to choose a position, or focus it and use the up and down arrow keys. Locked requests stay put.

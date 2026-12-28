@@ -812,7 +812,7 @@ test("Spotify preview stays alongside pending and locked requests without duplic
   };
   const first = await poll();
   assert.deepEqual(first.spotifyPreview.map((t) => t.id),
-    ["external0", "external1", "external2", "external3", "external4"]);
+    ["external0", "external1", "external2", "external3"]);
   assert.deepEqual(first.queue, []);
   assert.deepEqual(first.history, []);
   assert.deepEqual((await guest.state()).spotifyPreview, first.spotifyPreview);

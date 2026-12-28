@@ -437,11 +437,12 @@ export class Spotify {
     return playlist.external_urls.spotify;
   }
   previewQueue(p, item, data) {
+    const limit = 4;
     const tracks =
       Array.isArray(data?.queue) &&
       (!data.currently_playing ||
         sameRecording(item, trackInfo(data.currently_playing)))
-        ? data.queue.filter(playable).slice(0, 6).map(trackInfo)
+        ? data.queue.filter(playable).slice(0, limit + 1).map(trackInfo)
         : [];
     // The submitted request appears in both queues. Keep any later repeats.
     if (p.locked && p.delivery === "sent") {
@@ -450,7 +451,7 @@ export class Spotify {
       );
       if (index >= 0) tracks.splice(index, 1);
     }
-    this.preview = { tracks: tracks.slice(0, 5), expires: Date.now() + 15000 };
+    this.preview = { tracks: tracks.slice(0, limit), expires: Date.now() + 15000 };
   }
   // The server serializes playback updates with guest mutations.
   async sync(p, save, observed = () => {}, skippedFrom = null) {

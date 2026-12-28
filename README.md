@@ -8,6 +8,18 @@ Inspired by [FairQueue for Spotify Jam](https://github.com/CloudCorpRecords/fair
 
 **AI disclosure** — Spotify FairQueue was created with GPT 6.3 Astra.
 
+## Demo screenshots
+
+| Host dashboard | Room display |
+| --- | --- |
+| [![Host dashboard with playback controls, queue and participant list](docs/screenshots/host.png)](docs/screenshots/host.png) | [![Room display showing the current song, upcoming requests and invitation QR code](docs/screenshots/display.png)](docs/screenshots/display.png) |
+
+| Guest queue on mobile | Adding a song on mobile |
+| --- | --- |
+| [![Sam’s queue showing the estimated wait for Late Checkout](docs/screenshots/guest.png)](docs/screenshots/guest.png) | [![Demo song picker showing available tracks and songs already queued](docs/screenshots/add-song.png)](docs/screenshots/add-song.png) |
+
+Select a screenshot to enlarge it. The QR codes use an example address.
+
 ## Try it without Spotify
 
 Use Node.js 24 or newer. From the project directory run

@@ -1314,15 +1314,14 @@ test("only the host can read or change the current song's liked status", async (
   assert.equal((await h.state()).current.liked, undefined);
 });
 
-test("legacy reservations recover only on the active device with consistent playback", async (t) => {
+test("reservations recover only on the active device with consistent playback", async (t) => {
   let now = 100000;
   t.mock.method(Date, "now", () => now);
   const sp = new Spotify();
   sp.device = "speaker";
   const device = { id: sp.device, is_active: true };
-  const p = party("Old room");
-  p.locked = { id: "song", by: "Sam", key: "key" };
-  p.delivery = "sent";
+  const p = party("Room");
+  const key = add(p, "Sam", { id: "song", ms: 200000 });
   let current = "external", writes = 0;
   sp.api = async (path, method) => {
     if (path === "me/player")
@@ -1346,10 +1345,10 @@ test("legacy reservations recover only on the active device with consistent play
   await poll();
   current = "external";
   await poll();
-  assert.equal(writes, 0);
-  await poll();
   assert.equal(writes, 1);
-  assert.equal(p.locked.key, "key");
+  await poll();
+  assert.equal(writes, 2);
+  assert.equal(p.locked.key, key);
 });
 
 test("a queue rejection only fails a request when Spotify confirms it is unplayable", async (t) => {

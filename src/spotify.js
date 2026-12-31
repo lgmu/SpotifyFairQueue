@@ -558,8 +558,7 @@ export class Spotify {
     // Share one fresh account queue read with Private Session and the preview.
     // Never use the cached, filtered preview as evidence of absence.
     const recovery = p.recovery;
-    const verify = p.locked && (
-      !recovery ||
+    const verify = recovery && (
       recovery.device !== this.device ||
       recovery.status === "waiting" ||
       recovery.missing ||
@@ -568,19 +567,14 @@ export class Spotify {
     if (this.retry > Date.now()) return;
     if (!snapshot && !verify && this.preview?.expires > Date.now()) return;
     snapshot ??= await this.api("me/player/queue").catch(() => null);
-    const position = p.locked
+    const position = recovery
       ? await this.reconcileReservation(p, save, snapshot, canSubmit, device)
       : undefined;
     this.previewQueue(p, item, snapshot, position);
   }
 
   async reconcileReservation(p, save, snapshot, canSubmit, device) {
-    // Rooms saved before automatic recovery have only a delivery flag.
-    const recovery = (p.recovery ??= {
-      attempts: 1,
-      retryAt: Date.now() + 10000,
-      missing: 0,
-    });
+    const recovery = p.recovery;
     if (recovery.device !== this.device) {
       recovery.device = this.device;
       recovery.missing = 0;

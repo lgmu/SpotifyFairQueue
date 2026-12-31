@@ -349,7 +349,7 @@ ${guest ? button("request", "Add song", "add", "primary") : ""}
 }</div>
 ${display ? '<div class="display-list" role="region" aria-label="Upcoming songs" tabindex="0">' : ""}
 ${guest && before >= 0 && !history ? `<p>Your next song is #${before + 1}${state.current?.privateSession ? "" : ` · about <span id="wait-minutes" data-ahead="${ahead}">${waitMinutes(ahead)}</span> min away`}</p>` : ""}
-${!display && !history && selected.length ? `<div class="queue-columns">${columns}</div>` : ""}
+${!display && selected.length ? `<div class="queue-columns">${columns}</div>` : ""}
 ${
   selected
     .map((t, index) => {

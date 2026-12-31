@@ -169,6 +169,7 @@ export function build({
       });
       if (!who.display)
         Object.assign(result, {
+          historyRevision: p.historyRevision,
           history: p.history.filter((t) => t.reason !== "skipped"),
           settings: p.settings,
         });
@@ -423,6 +424,12 @@ export function build({
         break;
       case "clear":
         p.pending = [];
+        break;
+      case "clear-history":
+        p.history = [];
+        p.failed = [];
+        // Open song pickers cache cooldowns even for hidden skips.
+        p.historyRevision = (p.historyRevision ?? 0) + 1;
         break;
       case "kick": {
         const user = p.people.find((u) => !u.removed && u.id === b.id);

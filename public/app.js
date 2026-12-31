@@ -344,7 +344,7 @@ ${
     ? columns
     : `<div class="controls">
 ${button(history ? "queue" : "history", history ? (guest ? "Queue" : "Back to queue") : "History", history ? "back" : "history")}
-${host ? button("clear", "Clear queue") + button("end", "End session", "", "danger") : ""}
+${host ? (history ? button("clear-history", "Clear history") : button("clear", "Clear queue")) + button("end", "End session", "", "danger") : ""}
 ${guest ? button("request", "Add song", "add", "primary") : ""}
 </div>`
 }</div>
@@ -831,6 +831,8 @@ function connect() {
   stream.onmessage = (e) => {
     const next = JSON.parse(e.data);
     refreshPreview(next);
+    if (state.historyRevision !== next.historyRevision)
+      for (const track of catalog) track.lastPlayed = null;
     if (
       modal.open &&
       $("#results") &&
@@ -1460,12 +1462,13 @@ async function clicked(a, id, buttonEl) {
       return;
   }
   if (
-    ["kick", "quit", "clear", "disconnect"].includes(a) &&
+    ["kick", "quit", "clear", "clear-history", "disconnect"].includes(a) &&
     !confirm(
       {
         kick: "Remove this person and their pending songs?",
         quit: "Quit the party? Your vote and unlocked requests will be removed.",
         clear: "Remove all unlocked requests?",
+        "clear-history": "Clear this party’s history and reset song cooldowns? Future playlists will only include songs that finish after this point. Saved Spotify playlists won’t change.",
         disconnect: "Disconnect Spotify and forget the saved login on this computer?",
       }[a],
     )

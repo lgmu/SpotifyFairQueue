@@ -222,6 +222,9 @@ test("search and pasted links expose cooldowns for skipped recordings without ch
   assert.equal((await g.post("preview", { input })).json().playedAgo, 12000);
   assert.equal((await g.post("add", { input })).json().songConflict, true);
   assert.equal(result.playedAgo, undefined);
+  await h.post("clear-history");
+  assert.equal((await search()).playedAgo, undefined);
+  assert.equal((await g.post("add", { input })).statusCode, 200);
 });
 
 test("live mode with fake Spotify, persists locks and resumes after restart", async (t) => {
@@ -1160,6 +1163,63 @@ test("explicit private play and pause commands never reverse on failure", async 
     ["me/player/pause?device_id=speaker", "PUT"],
   ]);
   await assert.rejects(spotify.control("pause"), /Denied/);
+});
+
+test("only the host can clear history and restart both exports without clearing the queue", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const spotify = new Spotify();
+  spotify.device = "speaker";
+  spotify.access = "mock";
+  const ids = ["A", "B", "C", "D"].map((letter) => letter.repeat(22));
+  let current = "external";
+  const saved = [];
+  spotify.api = async (path, method, body) => {
+    if (path === "me/player")
+      return { device: { id: "speaker", is_active: true }, item: item(current),
+        progress_ms: 199000, is_playing: true };
+    if (path === "me/player/queue") return { currently_playing: item(current), queue: [] };
+    if (path.startsWith("tracks/")) return item(path.slice(7));
+    if (path.startsWith("me/player/queue?")) return;
+    if (path === "me/playlists") return { id: "p", external_urls: { spotify: "url" } };
+    assert.equal(path, "playlists/p/items");
+    saved.push(body.uris);
+  };
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true), g = browser(server);
+  await h.req("/host");
+  await h.post("start", { name: "Party" });
+  await g.post("join", { name: "Sam" });
+  for (const id of ids)
+    assert.equal((await g.post("add", { input: "spotify:track:" + id })).statusCode, 200);
+  const play = async (id) => {
+    current = id;
+    now += 10001;
+    await server.tick();
+  };
+  await play("external");
+  await play(ids[0]);
+  await play(ids[1]);
+  assert.equal((await g.post("clear-history")).statusCode, 400);
+  const before = await h.state();
+  assert.equal(before.history.length, 2);
+  assert.equal(before.locked.id, ids[2]);
+  assert.equal(before.queue[0].id, ids[3]);
+  assert.equal((await h.post("clear-history")).statusCode, 200);
+  const after = await h.state();
+  assert.deepEqual(after.history, []);
+  assert.deepEqual((await g.state()).history, []);
+  assert.equal(after.canExport, false);
+  for (const key of ["current", "locked", "queue", "vote"])
+    assert.deepEqual(after[key], before[key]);
+  for (const playlistScope of ["all", "requests"])
+    assert.equal((await h.post("export", { playlistScope })).statusCode, 400);
+  await play(ids[2]);
+  for (const playlistScope of ["all", "requests"])
+    assert.equal((await h.post("export", { playlistScope })).statusCode, 200);
+  const fresh = ["spotify:track:" + ids[1]];
+  assert.deepEqual(saved, [fresh, fresh]);
 });
 
 test("Spotify-only history can be saved without any FairQueue requests", async (t) => {

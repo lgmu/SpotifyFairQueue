@@ -9,6 +9,17 @@ const host = location.pathname === "/host",
   display = location.pathname === "/display",
   guest = !host && !display;
 document.body.className = host ? "host" : display ? "display" : "guest";
+if (display) {
+  let cursorTimer;
+  function showCursor() {
+    const root = document.documentElement;
+    root.classList.remove("cursor-hidden");
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => root.classList.add("cursor-hidden"), 2000);
+  }
+  document.addEventListener("mousemove", showCursor);
+  showCursor();
+}
 let state = {},
   historyOpen = false,
   onlyMine = false,
@@ -54,6 +65,7 @@ const icons = {
   next: "M5 5L15 12 5 19ZM19 5V19",
   previous: "M19 5L9 12 19 19ZM5 5V19",
   close: "M6 6L18 18M6 18L18 6",
+  logout: "M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5",
   grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
   down: "M5 9L12 16 19 9",
   add: "M12 5V19M5 12H19",
@@ -778,7 +790,7 @@ function render(live = false) {
   $("#top").innerHTML =
     `${s.mock ? '<span class="badge">Demo</span>' : ""}${display ? "" : displayLink}
 ${s.active && s.name ? peopleControls(users) : ""}
-${guest && inParty ? person(s.me) + button("quit", "Quit", "", "quit") : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}
+${guest && inParty ? person(s.me) + small("quit", "Quit party", "logout", "", "quit") : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}
 ${host ? small("settings", "Settings", "settings", "", "header-action") : ""}`;
   if (!inParty) {
     stopMotion();

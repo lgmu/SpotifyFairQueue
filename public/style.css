@@ -189,7 +189,7 @@ button.icon {
   font-size: 13px;
 }
 .people {
-  gap: 8px;
+  gap: calc(3 * var(--unit, 1px));
   color: var(--dim);
 }
 #session {
@@ -220,8 +220,10 @@ button.icon {
 #top .quit {
   background: #b52e40;
   color: white;
-  height: var(--avatar-size);
-  padding: 0 13px;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
 }
 #top .quit:hover {
   background: #ca3549;
@@ -426,7 +428,7 @@ p,
   gap: 8px;
 }
 .person {
-  gap: 8px;
+  gap: calc(4 * var(--unit, 1px));
   font-size: 14px;
   color: var(--text);
   min-width: 0;
@@ -699,7 +701,7 @@ article.queue-exit {
 }
 .member-row .person + span {
   grid-column: 1;
-  padding-left: 36px;
+  padding-left: calc(var(--avatar-size) + 4 * var(--unit, 1px));
 }
 .member-row button {
   grid-column: 2;
@@ -1001,6 +1003,10 @@ button.danger {
 .guest .queue {
   padding-bottom: calc(32px + env(safe-area-inset-bottom));
 }
+html.cursor-hidden,
+html.cursor-hidden * {
+  cursor: none !important;
+}
 .display header,
 .display main {
   width: 91%;
@@ -1014,7 +1020,6 @@ button.danger {
   width: auto;
   min-width: 40px;
   padding: 0 6px;
-  gap: 6px;
   font-variant-numeric: tabular-nums;
 }
 #top .header-action[aria-expanded="true"] {
@@ -1122,6 +1127,9 @@ button.danger {
   .brand {
     gap: 8px;
   }
+  .guest #top {
+    column-gap: 12px;
+  }
   .brand {
     font-size: 19px;
   }
@@ -1214,9 +1222,6 @@ button.danger {
   .song span {
     font-size: 12px;
   }
-  .member-row .person + span {
-    padding-left: 32px;
-  }
   :root {
     --avatar-size: 24px;
   }
@@ -1294,6 +1299,9 @@ button.danger {
   #top,
   .brand {
     column-gap: 4px;
+  }
+  .guest #top {
+    column-gap: 8px;
   }
   .brand {
     font-size: 17px;
@@ -1752,7 +1760,6 @@ button.device {
     min-width: calc(40 * var(--unit));
     height: calc(40 * var(--unit));
     padding-inline: calc(8 * var(--unit));
-    gap: calc(6 * var(--unit));
     border-radius: calc(10 * var(--unit));
   }
   .display #top svg,
@@ -1786,7 +1793,6 @@ button.device {
       calc(4 * var(--unit)) var(--status-height);
   }
   .display .details,
-  .display .person,
   .display .credit,
   .display .eyebrow,
   .display .layout > .invite {
@@ -1828,9 +1834,6 @@ button.device {
   .display .sectionhead,
   .display .members .member-row {
     margin-bottom: calc(12 * var(--unit));
-  }
-  .display .member-row .person + span {
-    padding-left: calc(36 * var(--unit));
   }
 }
 

@@ -413,13 +413,17 @@ if (!guest) {
     // Keep the defaults if browser storage is unavailable.
   }
 }
-function invite() {
+const qrImage = '<img src="/qr" alt="Party invitation QR code">';
+function inviteLink() {
   const address = esc(state.invite);
+  return `<a href="${address}" target="_blank" rel="noopener">${address.replace(/\/$/, "")}</a>`;
+}
+function invite() {
   return `<section class="invite" id="invitation" ${!panels.invitation ? "hidden" : ""}>
     <h2>Scan to join</h2>
     <figure>
-      <img src="/qr" alt="Party invitation QR code">
-      <figcaption><a href="${address}" target="_blank" rel="noopener">${address.replace(/\/$/, "")}</a></figcaption>
+      <button data-a="enlarge-qr" aria-label="Enlarge QR code" aria-haspopup="dialog">${qrImage}</button>
+      <figcaption>${inviteLink()}</figcaption>
     </figure>
   </section>`;
 }
@@ -870,6 +874,7 @@ function connect() {
     }
     if (confirmation.open && (!state.active || (guest && !state.me))) confirmation.close();
     if ((!state.active || !state.me) && modal.open && guest) modal.close();
+    if (!state.active && modal.open && modal.querySelector(".qr-preview")) modal.close();
     syncHeart();
     stamp = Date.now();
     progress = state.current?.progress || 0;
@@ -1346,6 +1351,9 @@ async function clicked(a, id, buttonEl) {
     case "settings":
       settings();
       return;
+    case "enlarge-qr":
+      dialog("Scan to join", `<div class="qr-preview">${qrImage}${inviteLink()}</div>`);
+      return;
     case "toggle-panel":
       panels[id] = !panels[id];
       try {
@@ -1512,7 +1520,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (b.hasAttribute("aria-busy")) return;
-  const keepFocus = confirmations[b.dataset.a] || ["submit", "open", "toggle-panel"].includes(b.dataset.a);
+  const keepFocus = confirmations[b.dataset.a] || ["submit", "open", "toggle-panel", "enlarge-qr"].includes(b.dataset.a);
   if (keepFocus) b.setAttribute("aria-busy", "true");
   else b.disabled = true;
   try {

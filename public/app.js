@@ -334,17 +334,20 @@ function queue() {
   const heading = history ? "Recently played" : "Next up";
   const columns = '<span class="added-by-label">Added by</span><span class="duration-label">Duration</span>';
   return `<section class="queue${mine ? " mine" : ""}"><div class="sectionhead${display ? " queue-columns" : ""}"><h2>${heading} <span>${selected.length}</span></h2>
+${guest ? `<div class="mine-filter" role="radiogroup" aria-label="Filter songs">
+  <label><input type="radio" name="song-filter" value="all" ${mine ? "" : "checked"}>All songs</label>
+  <label><input type="radio" name="song-filter" value="mine" ${mine ? "checked" : ""}>My songs</label>
+</div>` : ""}
 ${
   display
     ? columns
     : `<div class="controls">
-${button(history ? "queue" : "history", history ? "Back to queue" : "History", history ? "back" : "history")}
+${button(history ? "queue" : "history", history ? (guest ? "Queue" : "Back to queue") : "History", history ? "back" : "history")}
 ${host ? button("clear", "Clear queue") + button("end", "End session", "", "danger") : ""}
 ${guest ? button("request", "Add song", "add", "primary") : ""}
 </div>`
 }</div>
 ${display ? '<div class="display-list" role="region" aria-label="Upcoming songs" tabindex="0">' : ""}
-${guest ? `<label class="mine-filter"><input id="only-mine" type="checkbox" ${onlyMine ? "checked" : ""}>Only my songs</label>` : ""}
 ${guest && before >= 0 && !history ? `<p>Your next song is #${before + 1}${state.current?.privateSession ? "" : ` · about <span id="wait-minutes" data-ahead="${ahead}">${waitMinutes(ahead)}</span> min away`}</p>` : ""}
 ${!display && !history && selected.length ? `<div class="queue-columns">${columns}</div>` : ""}
 ${
@@ -363,7 +366,7 @@ ${song(t, t.manual ? "Manually queued" : "")}<span class="person spotify-source"
 <span class="duration">${time(t.ms)}</span>
 ${minePending || (host && !history && !fixed) ? `<div class="actions">${minePending ? small("reorder", "Drag or choose a position for " + t.title, "grip", t.key, "grip") : ""}${small("remove", "Remove", "close", t.key)}</div>` : ""}</article>`;
     })
-    .join("") || (history ? "<p>No songs here yet</p>" : "")
+    .join("") || (history ? "<p>No songs here yet</p>" : mine ? "<p>You have no songs in the queue.</p>" : "")
 }
 ${host && history && state.failed?.length ? `<h3>Unavailable requests</h3>
 ${state.failed.slice().reverse().map((t) =>
@@ -1498,9 +1501,10 @@ document.addEventListener("input", ({ target }) => {
 });
 document.addEventListener("change", async (e) => {
   const el = e.target;
-  if (el.id === "only-mine") {
-    onlyMine = el.checked;
+  if (el.name === "song-filter") {
+    onlyMine = el.value === "mine";
     render();
+    $(".mine-filter input:checked").focus({ preventScroll: true });
     return;
   }
   if (el.id === "volume") {

@@ -1159,6 +1159,10 @@ button.danger {
 @media (max-width: 520px) {
   .guest .queue .sectionhead {
     grid-template-columns: minmax(0, 1fr);
+    reading-flow: grid-rows;
+  }
+  .guest .queue .mine-filter {
+    order: 1;
   }
   .guest .queue article,
   .guest .queue button,

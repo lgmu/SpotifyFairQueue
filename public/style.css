@@ -163,7 +163,6 @@ button.icon {
   padding: 10px;
   border-radius: 50%;
 }
-button.link,
 .actions button,
 .members button {
   color: var(--dim);
@@ -172,7 +171,6 @@ button.link,
   padding: 8px;
 }
 @media (hover: hover) and (pointer: fine) {
-  button.link:hover,
   .actions button:hover,
   .member-row button:hover {
     color: var(--accent);
@@ -371,9 +369,6 @@ button.heart:hover {
   align-items: flex-start;
   gap: 16px;
 }
-.waiting h2 {
-  margin: 0;
-}
 .details .eyebrow {
   white-space: nowrap;
   overflow: hidden;
@@ -414,7 +409,6 @@ button.heart:hover {
 }
 .details .credit {
   white-space: nowrap;
-  margin: 0;
 }
 
 .artist {
@@ -423,7 +417,6 @@ button.heart:hover {
 }
 .credit,
 p,
-.muted,
 .sectionhead > span,
 .members div > span + span {
   color: var(--dim);
@@ -479,7 +472,6 @@ progress::-moz-progress-bar {
 }
 .controls {
   justify-content: center;
-  margin-top: 8px;
 }
 .controls .icon:not(.primary) {
   border: none;
@@ -817,7 +809,6 @@ button.danger {
   gap: 8px;
 }
 .queue .controls {
-  margin: 0;
   gap: 8px;
 }
 .host .queue .controls {
@@ -946,6 +937,9 @@ button.danger {
   font-size: clamp(12px, 0.9vw, 18px);
 }
 .layout > .members {
+  width: 100%;
+  align-self: start;
+  margin: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1173,8 +1167,7 @@ button.danger {
   }
 }
 @media (max-width: 500px) {
-  .guest .queue h2,
-  .guest h2.queue-exit {
+  .guest .queue h2 {
     font-size: 18px;
   }
   .queue .sectionhead button {
@@ -1305,11 +1298,6 @@ dialog.song-picker[open] {
   }
 }
 
-.layout > .members {
-  width: 100%;
-  align-self: start;
-  margin: 0;
-}
 .output {
   text-align: left;
   max-width: 100%;
@@ -1394,6 +1382,9 @@ button.device {
     align-items: center;
     justify-content: center;
     gap: 8px;
+    padding: calc(8 * var(--unit, 1px));
+    border-left: 0;
+    border-radius: 0 calc(16 * var(--unit, 1px)) calc(16 * var(--unit, 1px)) 0;
   }
   .layout > .invite > * {
     margin: 0;
@@ -1402,11 +1393,6 @@ button.device {
     border-right: 0;
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
-  }
-  .layout > .invite {
-    padding: calc(8 * var(--unit, 1px));
-    border-left: 0;
-    border-radius: 0 calc(16 * var(--unit, 1px)) calc(16 * var(--unit, 1px)) 0;
   }
   .invite figure {
     width: min(100%, calc(168 * var(--unit, 1px)));
@@ -1447,7 +1433,6 @@ button.device {
   min-width: 0;
 }
 .playback-output .controls {
-  margin: 0;
   gap: 6px;
 }
 .playback-output .primary {
@@ -1472,8 +1457,6 @@ button.device {
   text-overflow: ellipsis;
 }
 .volume {
-  display: flex;
-  align-items: center;
   justify-content: flex-start;
   margin: 0;
   gap: 8px;
@@ -1770,7 +1753,6 @@ button.device {
   }
   .display .members {
     --row: max(60px, calc(38px + 1.31vw));
-    align-self: stretch;
   }
   .display .display-list {
     display: block;

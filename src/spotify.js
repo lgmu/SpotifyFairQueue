@@ -633,7 +633,6 @@ export class Spotify {
       attempts,
       missing: 0,
       status: attempts === 1 ? "submitting" : "restoring",
-      submittedAt: Date.now(),
       retryAt: Date.now() + delay,
     });
     // Persist before every non-idempotent write, including retries.

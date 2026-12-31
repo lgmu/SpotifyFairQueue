@@ -22,6 +22,7 @@ import {
   skipStatus,
   trackId,
 } from "./party.js";
+import { accents } from "../public/accents.js";
 import { nextUp } from "./tracks.js";
 import { advance, catalog, demo } from "./demo.js";
 import { spotifyCredentials } from "./credentials.js";
@@ -108,6 +109,7 @@ export function build({
       mock,
       connected: !!api.access,
       active: !!p && !p.ended,
+      accent: p && !p.ended ? p.settings.accent : undefined,
       me: u?.id,
       host: !!who.host,
     };
@@ -231,6 +233,7 @@ export function build({
   app.get("/tracks.js", (_, res) => res.type("text/javascript").send(tracksModule));
   const assets = {
     "/app.js": "text/javascript",
+    "/accents.js": "text/javascript",
     "/style.css": "text/css",
     "/favicon.svg": "image/svg+xml",
   };
@@ -429,7 +432,10 @@ export function build({
       }
       case "settings": {
         const s = p.settings;
-        if (b.key === "skipPercent")
+        if (b.key === "accent")
+          check(accents.some(({ color }) => color === b.value),
+            "Choose a valid accent color.");
+        else if (b.key === "skipPercent")
           check(Number.isInteger(b.value) && b.value >= 0 && b.value <= 100,
             "Enter a whole percentage from 0 to 100.");
         else if (["limit", "minutes", "cooldown"].includes(b.key))

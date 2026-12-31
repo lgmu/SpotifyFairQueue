@@ -1,3 +1,4 @@
+import { accents } from "./accents.js";
 import { nextUp, requestConflict, sameRecording } from "./tracks.js";
 
 const $ = (s) => document.querySelector(s),
@@ -814,6 +815,16 @@ if (guest)
     if (wait && playing)
       wait.textContent = waitMinutes(Number(wait.dataset.ahead));
   }, 60000);
+const partyAccent = (color) => accents.find((a) => a.color === color) ?? accents[0];
+function applyAccent(color) {
+  const accent = partyAccent(color);
+  document.documentElement.style.setProperty("--accent", accent.color);
+  const option = $(`.accent-options input[value="${accent.color}"]`);
+  if (option) {
+    option.checked = true;
+    $(".accent-name").textContent = accent.name;
+  }
+}
 function connect() {
   stream?.close();
   stream = new EventSource(display ? "/events?display=1" : "/events");
@@ -830,6 +841,7 @@ function connect() {
       for (const t of catalog)
         if (sameRecording(state.current, t)) t.lastPlayed = Date.now();
     }
+    if (state.accent !== next.accent) applyAccent(next.accent);
     state = next;
     if (
       pendingVolume &&
@@ -925,6 +937,17 @@ function playlistOptions() {
   </fieldset>
   <p>Only finished songs are saved, once each, in the order they first played.</p>`;
 }
+function accentOptions() {
+  const selected = partyAccent(state.accent);
+  return `<fieldset class="accent-options">
+    <legend>Accent color <span class="accent-name">${selected.name}</span></legend>
+    <div>${accents.map(({ color, name }) => `
+      <label title="${name}" style="--swatch:${color}">
+        <input type="radio" name="accent" aria-label="${name}" value="${color}" ${color === selected.color ? "checked" : ""}>
+        ${icon("check")}
+      </label>`).join("")}</div>
+  </fieldset>`;
+}
 function settings() {
   const s = state.settings;
   dialog(
@@ -934,6 +957,7 @@ ${!state.mock && !state.connected ? button("connect", "Connect Spotify") : ""}
 ${
   state.active
     ? `${form("rename", "Party name", state.name)}
+${accentOptions()}
 ${[
   ["fair", "Automatic fair rotation"],
   ["duplicates", "Prevent queue duplicates"],
@@ -1484,7 +1508,7 @@ document.addEventListener("submit", async (e) => {
   const f = e.target,
     a = f.dataset.form,
     input = f.querySelector("input").value.trim(),
-    b = f.querySelector("button");
+    b = f.querySelector("button.primary");
   b.disabled = true;
   try {
     await action(a, { name: input });
@@ -1501,6 +1525,16 @@ document.addEventListener("input", ({ target }) => {
 });
 document.addEventListener("change", async (e) => {
   const el = e.target;
+  if (el.name === "accent") {
+    applyAccent(el.value);
+    try {
+      await action("settings", { key: "accent", value: el.value });
+    } catch (err) {
+      applyAccent(state.accent);
+      message(err);
+    }
+    return;
+  }
   if (el.name === "song-filter") {
     onlyMine = el.value === "mine";
     render();

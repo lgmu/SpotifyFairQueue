@@ -63,6 +63,34 @@ test("the LAN display works without joining and never grants host access", async
   assert.equal((await display(screen)).queue, undefined);
 });
 
+test("only the host can set a valid accent and it applies to the active party", async (t) => {
+  const server = build(opts);
+  t.after(() => server.app.close());
+  const h = browser(server, true), guest = browser(server);
+  await h.req("/host");
+  await h.post("start", { name: "Friday" });
+  const color = "#1db954";
+  const set = (client, value) => client.post("settings", { key: "accent", value });
+  for (const value of ["#c5afff", "#ffafd5", "#ffcf49", "#8acbff", "#46dfcf", color]) {
+    assert.equal((await set(h, value)).statusCode, 200);
+    assert.equal((await guest.state()).accent, value);
+  }
+  assert.equal((await guest.state()).accent, color);
+  await guest.post("join", { name: "Sam" });
+  assert.equal((await set(guest, "#c5afff")).statusCode, 400);
+  for (const invalid of ["green", "#fff", "#931e30", "#ffffff", "#12345678", "#123456;", null, 123456])
+    assert.equal((await set(h, invalid)).statusCode, 400);
+  assert.equal((await h.state()).accent, color);
+  assert.equal((await guest.state()).accent, color);
+  const display = (await guest.req("/state?display=1")).json();
+  assert.equal(display.accent, color);
+  assert.equal(display.settings, undefined);
+  await h.post("end");
+  assert.equal((await guest.state()).accent, undefined);
+  await h.post("start", { name: "Saturday" });
+  assert.equal((await h.state()).accent, undefined);
+});
+
 test("the guest address follows the active party and respects locked joins", async (t) => {
   const server = build(opts);
   t.after(() => server.app.close());
@@ -228,6 +256,7 @@ test("live mode with fake Spotify, persists locks and resumes after restart", as
   let h = browser(server, true);
   await h.req("/host");
   await h.post("start", { name: "Party" });
+  await h.post("settings", { key: "accent", value: "#1db954" });
   const g = browser(server);
   await g.post("join", { name: "Sam" });
   assert.equal(
@@ -240,6 +269,7 @@ test("live mode with fake Spotify, persists locks and resumes after restart", as
   server = create();
   h = browser(server, true);
   await h.req("/host");
+  assert.equal((await h.state()).accent, "#1db954");
   assert.equal((await h.state()).locked.id, next);
   current = next;
   await server.tick();

@@ -156,7 +156,7 @@ button.primary {
 }
 @media (hover: hover) and (pointer: fine) {
   button.primary:hover {
-    background: #dacdff;
+    background: color-mix(in srgb, var(--accent), white 18%);
   }
 }
 button.icon {
@@ -746,6 +746,64 @@ dialog:has(> .tools) > .sectionhead {
   background: var(--panel);
   padding: 20px 0 16px;
   border-bottom: 1px solid var(--line);
+}
+.accent-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.accent-options legend {
+  width: 100%;
+  padding: 0;
+}
+.accent-name {
+  float: right;
+  font-size: 14px;
+  color: var(--dim);
+}
+.accent-options > div {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin-top: 6px;
+}
+.accent-options label {
+  position: relative;
+  justify-content: center;
+  height: 44px;
+  margin: 0;
+}
+.accent-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.accent-options label::before {
+  content: "";
+  background: var(--swatch);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.accent-options label:has(:checked)::before {
+  outline: 2px solid var(--swatch);
+  outline-offset: 3px;
+}
+.accent-options label:has(:focus-visible) {
+  outline: 2px solid var(--text);
+  border-radius: 8px;
+}
+.accent-options svg {
+  color: var(--bg);
+  position: absolute;
+  pointer-events: none;
+}
+.accent-options input:not(:checked) + svg {
+  display: none;
 }
 .playlist-options {
   margin: 16px 0;

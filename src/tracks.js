@@ -46,17 +46,31 @@ export function sameRecording(a, b) {
   );
 }
 
+// Only the locked request has a confirmed Spotify slot. Keep pending
+// requests in fair order ahead of the remaining Spotify suggestions.
+export function nextUp({ locked, queue, spotifyPreview = [] }) {
+  const split = spotifyPreview.findIndex((t) => !t.manual);
+  const ahead = split < 0 ? spotifyPreview.length : split;
+  return [
+    ...spotifyPreview.slice(0, ahead),
+    ...(locked ? [locked] : []),
+    ...queue,
+    ...spotifyPreview.slice(ahead),
+  ];
+}
+
 // Search results and the final Add check use the same recording and repeat rules.
 // Only compute fair order on the server if a duplicate needs its position.
-export function requestConflict(room, track, lastPlayed, order) {
+export function requestConflict(room, track, lastPlayed, order, preview = room.spotifyPreview) {
   const { settings, current, locked } = room;
   const matches = (t) => sameRecording(t, track);
   if (settings.duplicates) {
     if (matches(current)) return "Already playing";
-    if (matches(locked)) return "Already queued · Up next";
-    if ((room.queue ?? room.pending).some(matches)) {
+    if (matches(locked) || (room.queue ?? room.pending).some(matches)) {
       const queue = room.queue ?? order(room);
-      const position = queue.findIndex(matches) + (locked ? 2 : 1);
+      const position = nextUp({ locked, queue, spotifyPreview: preview })
+        .findIndex((t) => t.key && matches(t)) + 1;
+      if (position === 1 && matches(locked)) return "Already queued · Up next";
       return `Already queued · #${position}`;
     }
   }

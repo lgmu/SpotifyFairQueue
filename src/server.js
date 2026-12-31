@@ -22,6 +22,7 @@ import {
   skipStatus,
   trackId,
 } from "./party.js";
+import { nextUp } from "./tracks.js";
 import { advance, catalog, demo } from "./demo.js";
 import { spotifyCredentials } from "./credentials.js";
 import { createSearch } from "./search.js";
@@ -161,7 +162,6 @@ export function build({
         locked: p.locked,
         queue: order(p),
         spotifyPreview: api.preview?.tracks ?? [],
-        spotifyQueuePosition: api.preview?.position,
         spotifyPreviewPending: previewPending,
         invite: showPeople ? lan + "/" : undefined,
       });
@@ -595,12 +595,13 @@ export function build({
         if (a === "preview") return searchResult(await resolve(b.input));
         if (a === "add") {
           check(user, "Join as a participant first.");
-          const key = add(p, user.id, await resolve(b.input));
+          const spotifyPreview = api.preview?.tracks;
+          const key = add(p, user.id, await resolve(b.input), spotifyPreview);
           if (mock) {
             if (!p.current) advance(p);
             else commit(p);
           }
-          const queue = [p.locked, ...order(p)].filter(Boolean);
+          const queue = nextUp({ locked: p.locked, queue: order(p), spotifyPreview });
           answer = { ok: true, key, position: queue.findIndex((t) => t.key === key) + 1 };
         } else edit(p, b.key, a, user?.id, who.host && a !== "move", b.target);
       } else {

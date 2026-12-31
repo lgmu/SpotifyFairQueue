@@ -437,14 +437,14 @@ export class Spotify {
     return playlist.external_urls.spotify;
   }
   previewQueue(p, item, data, position) {
-    const limit = 4;
     const tracks = [];
+    let suggestions = 0;
     if (
       Array.isArray(data?.queue) &&
       (!data.currently_playing ||
         sameRecording(item, trackInfo(data.currently_playing)))
     ) {
-      // Preserve Spotify positions even when the preview skips episodes.
+      // Limit only the suggestions after the requests.
       let hideRequest = !position && p.locked && p.delivery === "sent";
       for (const [index, entry] of data.queue.entries()) {
         const slot = index + 1;
@@ -455,14 +455,14 @@ export class Spotify {
           hideRequest = false;
           continue;
         }
-        if (slot < position) track.manualPosition = slot;
+        if (slot < position) track.manual = true;
+        else suggestions++;
         tracks.push(track);
-        if (tracks.length === limit) break;
+        if (suggestions === 5) break;
       }
     }
     this.preview = {
       tracks,
-      position,
       expires: Date.now() + 15000,
     };
   }

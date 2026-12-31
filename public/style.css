@@ -800,19 +800,13 @@ button.danger {
   padding: 8px 0;
   background: var(--bg);
 }
-.spotify-heading {
-  margin: 20px 0 8px;
+.person.spotify-source {
+  color: var(--accent);
+  font-weight: 500;
 }
-article + .spotify-heading {
-  margin-top: clamp(24px, 3vw, 36px);
-}
-.queue article.spotify-preview {
-  grid-template-columns: var(--number) var(--art) minmax(0, 1fr) 5ch;
-}
-.spotify-preview .duration,
-.preview-exit .duration {
-  display: block;
-  text-align: right;
+.num > span {
+  display: grid;
+  place-items: center;
 }
 .guest .queue article,
 .guest .queue button,
@@ -1024,7 +1018,7 @@ article + .spotify-heading {
   .guest .queue:not(.mine) {
     --columns: var(--number) var(--art) minmax(0, 1fr) 25%;
   }
-  .guest .queue:not(.mine):not(:has(.actions)) article:not(.spotify-preview) {
+  .guest .queue:not(.mine):not(:has(.actions)) article {
     grid-template-columns: var(--columns);
   }
   .queue.mine .person,
@@ -1721,12 +1715,6 @@ button.device {
   .display [data-queue-moving] .queue .display-list {
     scroll-snap-type: none;
   }
-  /* Let the first Spotify song reach the heading even with a short preview. */
-  .display .display-list:has(article + .spotify-heading)::after {
-    content: "";
-    display: block;
-    height: max(0px, 100% - var(--preview-count) * var(--row));
-  }
   .display .display-list > * {
     height: var(--row);
     margin-block: 0;
@@ -1749,9 +1737,6 @@ button.device {
   }
   .display .display-list > article {
     padding-block: 0;
-  }
-  .display .display-list > article + .spotify-heading {
-    scroll-snap-align: none;
   }
   .display .members .member-row {
     margin-bottom: 0;

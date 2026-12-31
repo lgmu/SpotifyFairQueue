@@ -1,4 +1,4 @@
-import { requestConflict, sameRecording } from "./tracks.js";
+import { nextUp, requestConflict, sameRecording } from "./tracks.js";
 
 const $ = (s) => document.querySelector(s),
   main = $("#main"),
@@ -144,8 +144,6 @@ function title(t) {
     : `<a href="https://open.spotify.com/track/${esc(t.id)}" target="_blank" rel="noopener">${txt}</a>`;
 }
 function deliveryLabel() {
-  if (state.spotifyQueuePosition > 1)
-    return `#${state.spotifyQueuePosition} in Spotify queue`;
   if (!host || state.mock) return "";
   const status = state.connected && state.device ? state.deliveryStatus : "waiting";
   return {
@@ -153,15 +151,15 @@ function deliveryLabel() {
     checking: "Checking Spotify queue…",
     restoring: "Restoring to Spotify queue…",
     waiting: "Waiting for Spotify…",
-    queued: "Up next",
-    behind: "Queued in Spotify",
+    queued: "",
+    behind: "",
   }[status] ?? "Checking Spotify queue…";
 }
 function song(t, label = "") {
   const hint = label ? `<small class="delivery" role="status">${esc(label)}</small>` : "";
   return `${cover(t)}<div class="song"><strong title="${esc(t.title)}">${title(t)}</strong><span title="${esc(t.artist)}">${esc(t.artist)}</span>${hint}</div>`;
 }
-const all = () => [state.locked, ...state.queue].filter(Boolean);
+const upcoming = () => nextUp({ ...state, spotifyPreview: heldPreview ?? state.spotifyPreview });
 function playbackControls(track) {
   if (!host) return "";
   if (!state.mock && !state.device) return track ? skipVotes() : "";
@@ -304,10 +302,8 @@ function refreshPreview(next) {
     heldPreview = state.spotifyPreview;
     previewTimer = setTimeout(() => {
       heldPreview = null;
-      main
-        .querySelectorAll(".spotify-heading, .spotify-preview")
-        .forEach((el) => el.remove());
-      if (display) updateDisplayQueue();
+      render(true);
+      if (modal.open) refreshResults();
     }, 10000);
   }
   // A reserved FairQueue request is already excluded from Spotify's list.
@@ -326,17 +322,16 @@ function waitMinutes(ahead) {
   );
 }
 function queue() {
-  const list = all();
+  const list = upcoming();
   const history = historyOpen;
   const mine = guest && onlyMine;
-  const preview = heldPreview ?? state.spotifyPreview;
-  const showPreview = !history && !mine && preview?.length;
+  const keys = !history && !mine ? spotifyKeys(heldPreview ?? state.spotifyPreview ?? []) : [];
   const tracks = history ? state.history : list;
   const selected = mine ? tracks.filter((t) => t.by === state.me) : tracks;
   const before = list.findIndex((t) => t.by === state.me);
   const ahead =
     before > 0 ? list.slice(0, before).reduce((a, t) => a + t.ms, 0) : 0;
-  const heading = history ? "Recently played" : "Next from FairQueue";
+  const heading = history ? "Recently played" : "Next up";
   return `<section class="queue${mine ? " mine" : ""}"><div class="sectionhead"><h2>${heading} <span>${selected.length}</span></h2>
 ${
   display
@@ -353,10 +348,16 @@ ${guest && before >= 0 && !history ? `<p>Your next song is #${before + 1}${state
 ${
   selected
     .map((t, index) => {
+      const number = mine && !history ? list.indexOf(t) + 1 : index + 1;
+      if (!history && !t.key) {
+        return `<article class="spotify-preview" data-track="${esc(t.id)}" data-queue-key="${keys.shift()}"><span class="num">${number}</span>
+${song(t, t.manual ? "Manually queued" : "")}<span class="person spotify-source">Spotify</span>
+<span class="duration">${time(t.ms)}</span></article>`;
+      }
       const fixed = !history && state.locked && t.key === state.locked.key;
       const minePending = guest && t.by === state.me && !history && !fixed;
       const key = history ? `history:${index}:${t.id}` : `fair:${t.key}`;
-      return `<article data-queue-key="${esc(key)}"><span class="num">${fixed ? '<span title="Locked request">' + icon("lock") + "</span>" : history ? index + 1 : list.indexOf(t) + 1}</span>${song(t, fixed ? deliveryLabel() : "")}${person(t.by)}
+      return `<article data-queue-key="${esc(key)}"><span class="num">${number}${fixed ? '<span title="Locked request" role="img" aria-label="Locked request">' + icon("lock") + "</span>" : ""}</span>${song(t, fixed ? deliveryLabel() : "")}${person(t.by)}
 <span class="duration">${time(t.ms)}</span>
 ${minePending || (host && !history && !fixed) ? `<div class="actions">${minePending ? small("reorder", "Drag or choose a position for " + t.title, "grip", t.key, "grip") : ""}${small("remove", "Remove", "close", t.key)}</div>` : ""}</article>`;
     })
@@ -366,35 +367,10 @@ ${host && history && state.failed?.length ? `<h3>Unavailable requests</h3>
 ${state.failed.slice().reverse().map((t) =>
   `<article data-queue-key="failed:${esc(t.key)}"><span class="num">–</span>${song(t)}${person(t.by)}</article>`
 ).join("")}` : ""}
-${showPreview ? spotifyPreview(preview) : ""}${display ? "</div>" : ""}</section>`;
+${display ? "</div>" : ""}</section>`;
 }
 let previewSerial = 0;
-function updateDisplayQueue() {
-  const list = $(".queue .display-list");
-  if (!list) return;
-  const first = list.querySelector(".spotify-preview");
-  const count = list.querySelectorAll(".spotify-preview").length;
-  list.style.setProperty("--preview-count", count);
-  const heading = $(".queue .sectionhead h2");
-  const requests = all().length;
-  function updateHeading() {
-    // offsetTop ignores the transforms used while queue rows are moving.
-    const spotify = requests && first && list.clientHeight &&
-      list.scrollTop >= first.offsetTop - 1;
-    const text = spotify ? "Next from Spotify " : "Next from FairQueue ";
-    if (heading.firstChild.nodeValue !== text) {
-      heading.firstChild.nodeValue = text;
-      heading.querySelector("span").textContent = spotify ? count : requests;
-    }
-  }
-  list.onscroll = first && requests ? updateHeading : null;
-  updateHeading();
-}
-function manualQueueLabel(position) {
-  if (!position || heldPreview) return "";
-  return `${position === 1 ? "Up next" : "#" + position} – manually queued`;
-}
-function spotifyPreview(tracks) {
+function spotifyKeys(tracks) {
   const old = [...main.querySelectorAll(".spotify-preview")];
   // Prefer the longest surviving suffix. For A B A → B A C, keep the second A.
   const start = old.findIndex((_, i) =>
@@ -402,18 +378,11 @@ function spotifyPreview(tracks) {
   );
   const remaining =
     start > 0 ? old.slice(start).concat(old.slice(0, start)) : old;
-  const keys = tracks.map(({ id }) => {
+  return tracks.map(({ id }) => {
     const i = remaining.findIndex((row) => row.dataset.track === id);
     if (i < 0) return `spotify:${++previewSerial}`;
     return remaining.splice(i, 1)[0].dataset.queueKey;
   });
-  return `<h2 class="spotify-heading">Next from Spotify <span>${tracks.length || ""}</span></h2>
-${tracks
-  .map(
-    (t, index) =>
-      `<article class="spotify-preview" data-track="${esc(t.id)}" data-queue-key="${keys[index]}"><span class="num">${index + 1}</span>${song(t, manualQueueLabel(t.manualPosition))}<span class="duration">${time(t.ms)}</span></article>`,
-  )
-  .join("")}`;
 }
 const panels = { invitation: true, participants: true };
 const panelKey = (id) => `fairqueue:${location.pathname}:${id}`;
@@ -473,7 +442,7 @@ ${display ? '<div class="display-list" role="region" aria-label="People" tabinde
       .filter((u) => !u.removed)
       .map(
         (u) =>
-          `<div class="member-row" data-member="${esc(u.id)}">${person(u.id)}<span>${all().filter((t) => t.by === u.id).length} in queue (${u.total} total)</span>${host ? small("kick", "Remove participant", "close", u.id) : ""}</div>`,
+          `<div class="member-row" data-member="${esc(u.id)}">${person(u.id)}<span>${[state.locked, ...state.queue].filter((t) => t?.by === u.id).length} in queue (${u.total} total)</span>${host ? small("kick", "Remove participant", "close", u.id) : ""}</div>`,
       )
       .join("") || "<p>Waiting for guests</p>"
   }${display ? "</div>" : ""}</section>`;
@@ -533,7 +502,7 @@ function patchSections(parent, next) {
     if (!el) return fresh;
     if (
       el.matches(
-        ".layout, .player, .details, .playback-output, .queue, .display-list, .spotify-heading, article[data-queue-key], .members, .members .sectionhead",
+        ".layout, .player, .details, .playback-output, .queue, .display-list, article[data-queue-key], .members, .members .sectionhead",
       )
     ) {
       if (el.className !== fresh.className) el.className = fresh.className;
@@ -592,7 +561,7 @@ function animateRow(el, frames, duration) {
   };
 }
 
-const queueItems = ".queue :is([data-queue-key], .spotify-heading)";
+const queueItems = ".queue [data-queue-key]";
 const visible = (rect) => rect.bottom > 0 && rect.top < innerHeight;
 // Overlay scrollbars can flash on a resize even when nobody is scrolling.
 // Leave conventional scrollbars and their reserved space alone.
@@ -603,15 +572,14 @@ function restoreScrollbar() {
 for (const event of ["wheel", "touchstart", "keydown", "pointerdown"])
   window.addEventListener(event, restoreScrollbar, { passive: true });
 
-function measureQueue(next, animate) {
+function measureQueue(next, animate, trackChanged) {
   const rows = [...main.querySelectorAll(queueItems)];
   const incoming = [...next.querySelectorAll(queueItems)];
-  const key = (el) => el.dataset.queueKey || "heading";
-  if (
-    rows.length === incoming.length &&
-    rows.every((row, i) => key(row) === key(incoming[i]))
-  )
-    return;
+  const key = (el) => el.dataset.queueKey;
+  const changed = rows.length !== incoming.length ||
+    rows.some((row, i) => key(row) !== key(incoming[i]));
+  const resetList = display && (changed || trackChanged) && $(".queue .display-list");
+  if (!changed) return { resetList };
 
   if (
     !display && rows.length !== incoming.length &&
@@ -621,10 +589,12 @@ function measureQueue(next, animate) {
     clearTimeout(scrollbarTimer);
     scrollbarTimer = setTimeout(restoreScrollbar, 1200);
   }
-  if (!animate) return;
+  if (!animate) return { resetList };
+  // Exclude the scroll distance from animated row moves.
+  if (resetList) resetList.scrollTop = 0;
   const keys = new Set(incoming.map(key));
   const before = new Map();
-  const clip = display && $(".queue .display-list")?.getBoundingClientRect();
+  const clip = resetList && resetList.getBoundingClientRect();
   for (const row of rows) {
     const rect = row.getBoundingClientRect();
     const leaving = !keys.has(key(row));
@@ -638,7 +608,7 @@ function measureQueue(next, animate) {
         ? style.gridTemplateColumns : null,
     });
   }
-  return before;
+  return { before, resetList };
 }
 
 // Detached rows must not participate in reconciliation, focus or drag targets.
@@ -647,8 +617,6 @@ function fadeOutRow(row, { rect, columns, opacity }) {
   copy.inert = true;
   copy.removeAttribute("data-queue-key");
   copy.classList.add("queue-exit");
-  copy.classList.remove("spotify-heading");
-  copy.classList.replace("spotify-preview", "preview-exit");
   if (guest && onlyMine) copy.classList.add("mine");
   Object.assign(copy.style, {
     left: rect.left + "px",
@@ -773,16 +741,15 @@ function patchParty(html, live) {
     animate && changed && track && player.dataset.track
       ? measurePlayer(player)
       : null;
-  // Measure from the top when returning from a scrolled preview, so rows
-  // only move by their change in queue position.
-  if (display && changed) $(".queue .display-list").scrollTop = 0;
-  const before =
-    updating && !historyOpen ? measureQueue(template.content, animate) : null;
+  const { before, resetList } = (display || updating) && !historyOpen
+    ? measureQueue(template.content, animate, changed)
+    : {};
   // Snap targets follow animated transforms. Suspend snapping before moving
   // rows and restore it once the last animation finishes.
   if (display && before) main.dataset.queueMoving = "";
   patchSections(main, template.content);
-  if (display) updateDisplayQueue();
+  // Scroll snapping can follow the old first row when a new one is inserted.
+  if (resetList) resetList.scrollTop = 0;
   main.querySelector(".player").dataset.track = track;
   if (before) {
     animateQueue(before);
@@ -1098,14 +1065,14 @@ function setResultStatus(button, text, added = false) {
 }
 function updateResult(button, track, fallbackPosition) {
   if (track.addedKey) {
-    const index = all().findIndex((t) => t.key === track.addedKey);
+    const index = upcoming().findIndex((t) => t.key === track.addedKey);
     const position = index >= 0 ? index + 1 : fallbackPosition;
     if (position) return setResultStatus(button, `Successfully queued #${position}`, true);
     if (position === 0 || state.current?.key === track.addedKey)
       return setResultStatus(button, "Now playing", true);
     delete track.addedKey;
   }
-  setResultStatus(button, requestConflict(state, track, track.lastPlayed));
+  setResultStatus(button, requestConflict(state, track, track.lastPlayed, undefined, heldPreview ?? state.spotifyPreview));
 }
 function refreshResults() {
   clearTimeout(cooldownTimer);

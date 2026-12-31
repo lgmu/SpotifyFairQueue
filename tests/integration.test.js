@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../src/server.js";
+import { nextUp, requestConflict } from "../src/tracks.js";
 import { Spotify } from "../src/spotify.js";
 import { party, add } from "../src/party.js";
 function browser({ app, local, lan }, admin = false) {
@@ -286,16 +287,16 @@ test("background recovery restores a missing request after an unexpected track",
   assert.equal(behind.deliveryStatus, "behind");
   const display = (await browser(server).req("/state?display=1")).json();
   for (const view of [behind, await g.state(), display]) {
-    assert.equal(view.spotifyQueuePosition, 2);
+    assert.deepEqual(nextUp(view).map((t) => t.id), ["manual", song]);
     assert.equal(view.spotifyPreview[0].id, "manual");
-    assert.equal(view.spotifyPreview[0].manualPosition, 1);
+    assert.equal(view.spotifyPreview[0].manual, true);
   }
   assert.equal(writes, 1);
   current = "manual";
   queued = [item(song)];
   const next = await poll();
   assert.equal(next.deliveryStatus, "queued");
-  assert.equal(next.spotifyQueuePosition, 1);
+  assert.equal(nextUp(next)[0].id, song);
   assert.deepEqual(next.spotifyPreview, []);
   assert.equal(writes, 1);
   current = "unexpected-again";
@@ -314,17 +315,31 @@ test("background recovery restores a missing request after an unexpected track",
   assert.equal(writes, 2);
 });
 
-test("manual hints use Spotify positions and stop at the reserved song", () => {
+test("Next up preserves repeats, skips episodes and limits only suggestions", () => {
   const sp = new Spotify();
   const queue = [
     item("first"), item("second"), { type: "episode" }, item("fourth"),
-    item("reserved"), item("after"),
+    item("reserved"), item("after"), item("reserved"), item("after"),
+    item("four"), item("last"), item("hidden"),
   ];
   sp.previewQueue({}, null, { queue }, 5);
-  assert.deepEqual(
-    sp.preview.tracks.map((t) => [t.id, t.manualPosition]),
-    [["first", 1], ["second", 2], ["fourth", 4], ["after", undefined]],
-  );
+  const room = {
+    settings: { duplicates: true },
+    locked: { id: "reserved", key: "lock" },
+    queue: [{ id: "pending", key: "request" }],
+    spotifyPreview: sp.preview.tracks,
+  };
+  const tracks = nextUp(room);
+  assert.deepEqual(tracks.map((t) => t.id), [
+    "first", "second", "fourth", "reserved", "pending",
+    "after", "reserved", "after", "four", "last",
+  ]);
+  assert.deepEqual(tracks.filter((t) => t.manual), tracks.slice(0, 3));
+  assert.equal(requestConflict(room, room.locked), "Already queued · #4");
+  assert.equal(requestConflict(room, room.queue[0]), "Already queued · #5");
+  assert.equal(requestConflict(room, tracks[0]), "");
+  assert.deepEqual(nextUp({ queue: [], spotifyPreview: tracks.slice(5) }), tracks.slice(5));
+  assert.deepEqual(nextUp({ queue: room.queue }), room.queue);
 });
 
 test("timeout recovery checks the entire queue and requires consecutive reliable misses", async (t) => {
@@ -357,8 +372,8 @@ test("timeout recovery checks the entire queue and requires consecutive reliable
   queue = [...Array(8).fill(item("other")), item("later")];
   await sync(2000);
   assert.equal(saved.recovery.status, "behind");
-  assert.equal(sp.preview.position, 9);
-  assert.deepEqual(sp.preview.tracks.map((t) => t.manualPosition), [1, 2, 3, 4]);
+  assert.equal(sp.preview.tracks.length, 8);
+  assert.ok(sp.preview.tracks.every((t) => t.manual));
   queue = [];
   await sync(16000);
   queue = null;
@@ -837,7 +852,7 @@ test("Spotify preview stays alongside pending and locked requests without duplic
   };
   const first = await poll();
   assert.deepEqual(first.spotifyPreview.map((t) => t.id),
-    ["external0", "external1", "external2", "external3"]);
+    ["external0", "external1", "external2", "external3", "external4"]);
   assert.deepEqual(first.queue, []);
   assert.deepEqual(first.history, []);
   assert.deepEqual((await guest.state()).spotifyPreview, first.spotifyPreview);

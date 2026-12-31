@@ -87,7 +87,7 @@ export function setVote(p, user, id, value) {
 export function lastPlayed(p, track) {
   return p.history.find((t) => sameRecording(t, track))?.ended;
 }
-export function add(p, user, track) {
+export function add(p, user, track, preview) {
   const s = p.settings;
   check(
     p.pending.filter((t) => t.by === user).length +
@@ -100,7 +100,7 @@ export function add(p, user, track) {
     track.ms > 0 && track.ms <= s.minutes * 60000,
     "Track exceeds the duration limit.",
   );
-  const reason = requestConflict(p, track, lastPlayed(p, track), order);
+  const reason = requestConflict(p, track, lastPlayed(p, track), order, preview);
   if (reason)
     throw Object.assign(new Error(reason), { statusCode: 400, songConflict: true });
   const key = randomUUID();

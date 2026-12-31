@@ -413,7 +413,7 @@ test("PKCE includes loopback redirect and validates the login state", async () =
   assert.equal(request.code_verifier, sp.verifier);
   await assert.rejects(sp.login({ code: "test", state: params.get("state") }));
 });
-test("playlist export excludes autoplay and skips and batches completed requests in order", async () => {
+test("playlist export defaults to requests and both scopes skip, deduplicate and batch in order", async () => {
   const sp = new Spotify();
   const batches = [];
   sp.api = async (path, method, payload) => {
@@ -444,6 +444,11 @@ test("playlist export excludes autoplay and skips and batches completed requests
     "spotify:track:0",
     "spotify:track:2",
   ]);
+  const requests = batches.flat();
+  batches.length = 0;
+  await sp.export({ history, name: "Friday" }, "all");
+  assert.deepEqual(batches.flat(), [...requests, "spotify:track:autoplay"]);
+  assert.deepEqual(batches.map((b) => b.length), [100, 2]);
 });
 
 function player(t, respond) {
@@ -1127,7 +1132,40 @@ test("explicit private play and pause commands never reverse on failure", async 
   await assert.rejects(spotify.control("pause"), /Denied/);
 });
 
-test("manual and end-session exports keep only completed requests across long histories", async (t) => {
+test("Spotify-only history can be saved without any FairQueue requests", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const spotify = new Spotify();
+  spotify.device = "speaker";
+  spotify.access = "mock";
+  let current = "first";
+  const saved = [];
+  spotify.api = async (path, method, body) => {
+    if (path === "me/player")
+      return { device: { id: "speaker", is_active: true }, item: item(current),
+        progress_ms: 199000, is_playing: true };
+    if (path === "me/player/queue") return { queue: [] };
+    if (path === "me/playlists") return { id: "p", external_urls: { spotify: "url" } };
+    assert.equal(path, "playlists/p/items");
+    saved.push(body.uris);
+  };
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true);
+  await h.req("/host");
+  await h.post("start", { name: "Party" });
+  await server.tick();
+  assert.equal((await h.state()).canExport, false);
+  now += 10001;
+  current = "second";
+  await server.tick();
+  assert.equal((await h.state()).canExport, true);
+  assert.equal((await h.post("export", { playlistScope: "requests" })).statusCode, 400);
+  assert.equal((await h.post("export", { playlistScope: "all" })).statusCode, 200);
+  assert.deepEqual(saved, [["spotify:track:first"]]);
+});
+
+test("manual, end-session and last-party exports honor the selected scope", async (t) => {
   let now = 100000;
   t.mock.method(Date, "now", () => now);
   const spotify = new Spotify();
@@ -1183,22 +1221,24 @@ test("manual and end-session exports keep only completed requests across long hi
   assert.equal(history[0].id, trackId(4));
   assert.equal((await h.state()).canExport, true);
   assert.equal((await h.post("export")).statusCode, 200);
-  const save = { savePlaylist: true };
+  const save = { savePlaylist: true, playlistScope: "all" };
   assert.equal((await guest.post("end", save)).statusCode, 400);
+  assert.equal((await h.post("end", { ...save, playlistScope: "invalid" })).statusCode, 400);
+  assert.equal((await h.state()).active, true);
   fail = true;
   assert.equal((await h.post("end", save)).statusCode, 503);
   assert.equal((await h.state()).active, true);
   fail = false;
   assert.equal((await h.post("end", save)).json().url, "url");
   assert.equal((await h.state()).active, false);
-  assert.equal(created.length, 2);
-  for (let n = 0; n < 2; n++) {
-    assert.deepEqual(created[n], { name: "Saturday", public: false });
-    assert.deepEqual(
-      saved[n],
-      Array.from({ length: 34 }, (_, i) => "spotify:track:" + trackId(i + 1)),
-    );
-  }
+  assert.equal((await h.post("export", { playlistScope: "all" })).statusCode, 200);
+  assert.equal((await h.post("export", { playlistScope: "requests" })).statusCode, 200);
+  const all = Array.from({ length: 35 }, (_, i) => "spotify:track:" + trackId(i));
+  const requests = all.slice(1);
+  assert.deepEqual(saved, [requests, all, all, requests]);
+  assert.equal(created.length, 4);
+  for (const body of created)
+    assert.deepEqual(body, { name: "Saturday", public: false });
   assert.deepEqual((await h.state()).history, history);
 });
 

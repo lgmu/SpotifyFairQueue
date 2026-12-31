@@ -283,7 +283,7 @@ function player() {
       ? `<progress max="${t.ms}" value="${t.progress || 0}"></progress><div class="times"><span id="elapsed"></span>${time(t.ms)}</div>`
       : "";
   return `<section class="player">${cover(t)}
-<div class="details${t?.privateSession ? " private-session" : ""}"><div class="eyebrow">${status}${state.mock || t?.privateSession ? "" : '<span class="source">· Spotify</span>'}${heart && heart.id === t?.id ? small("heart", "Liked Songs", "heart", t.id, "heart") : ""}</div>
+<div class="details${t?.privateSession ? " private-session" : ""}"><div class="eyebrow">${status}${heart && heart.id === t?.id ? small("heart", "Liked Songs", "heart", t.id, "heart") : ""}</div>
 <h1 title="${esc(t.title)}">${title(t)}</h1><div class="artist" title="${esc(t.artist)}">${esc(t.artist)}</div><div class="credit">${t.by ? "Added by " + person(t.by) : "Playing from Spotify"}</div>${timeline}
 ${display ? skipVotes() : ""}</div>
 ${playbackControls(t)}${guest ? skipVotes() : ""}</section>`;
@@ -332,10 +332,11 @@ function queue() {
   const ahead =
     before > 0 ? list.slice(0, before).reduce((a, t) => a + t.ms, 0) : 0;
   const heading = history ? "Recently played" : "Next up";
-  return `<section class="queue${mine ? " mine" : ""}"><div class="sectionhead"><h2>${heading} <span>${selected.length}</span></h2>
+  const columns = '<span class="added-by-label">Added by</span><span class="duration-label">Duration</span>';
+  return `<section class="queue${mine ? " mine" : ""}"><div class="sectionhead${display ? " queue-columns" : ""}"><h2>${heading} <span>${selected.length}</span></h2>
 ${
   display
-    ? "<span>Duration</span>"
+    ? columns
     : `<div class="controls">
 ${button(history ? "queue" : "history", history ? "Back to queue" : "History", history ? "back" : "history")}
 ${host ? button("clear", "Clear queue") + button("end", "End session", "", "danger") : ""}
@@ -345,6 +346,7 @@ ${guest ? button("request", "Add song", "add", "primary") : ""}
 ${display ? '<div class="display-list" role="region" aria-label="Upcoming songs" tabindex="0">' : ""}
 ${guest ? `<label class="mine-filter"><input id="only-mine" type="checkbox" ${onlyMine ? "checked" : ""}>Only my songs</label>` : ""}
 ${guest && before >= 0 && !history ? `<p>Your next song is #${before + 1}${state.current?.privateSession ? "" : ` · about <span id="wait-minutes" data-ahead="${ahead}">${waitMinutes(ahead)}</span> min away`}</p>` : ""}
+${!display && !history && selected.length ? `<div class="queue-columns">${columns}</div>` : ""}
 ${
   selected
     .map((t, index) => {
@@ -910,6 +912,16 @@ function dialog(title, content) {
   modal.classList.toggle("song-picker", !!modal.querySelector("#results"));
   if (!modal.open) openDialog();
 }
+function playlistOptions() {
+  const songs = state.history.filter((t) => t.reason === "played");
+  const requests = songs.some((t) => t.by);
+  return `<fieldset class="playlist-options">
+    <legend>Which songs should go in the private playlist?</legend>
+    <label><input type="radio" name="playlist-scope" value="requests" ${requests ? "checked" : "disabled"}>FairQueue requests only</label>
+    <label><input type="radio" name="playlist-scope" value="all" ${requests ? "" : "checked"}>All songs, including Spotify playback</label>
+  </fieldset>
+  <p>Only finished songs are saved, once each, in the order they first played.</p>`;
+}
 function settings() {
   const s = state.settings;
   dialog(
@@ -1322,18 +1334,29 @@ async function clicked(a, id, buttonEl) {
     case "connect":
       location.href = (await action(a)).url;
       return;
+    case "export":
+      dialog(
+        "Save as playlist",
+        state.canExport
+          ? `${playlistOptions()}<div class="tools">
+              ${button("save-playlist", "Save playlist", "", "primary")}
+              ${button("close", "Cancel")}
+            </div>`
+          : "<p>No songs have finished playing yet.</p>",
+      );
+      return;
     case "end": {
       const offer = state.canExport && state.connected;
       const prompt = state.mock
         ? "End this demo session?"
         : !state.canExport
-          ? "No FairQueue requests have finished playing yet."
+          ? "No songs have finished playing yet."
           : !state.connected
             ? "Reconnect Spotify to save a playlist before ending the session."
-            : "Save completed FairQueue requests to a new private Spotify playlist?";
+            : "";
       dialog(
         "End session?",
-        `<p>${prompt}</p>
+        `${offer ? playlistOptions() : `<p>${prompt}</p>`}
          ${state.locked && !state.mock ? "<p>Spotify may still play the reserved song.</p>" : ""}
          <div class="tools">
            ${offer ? button("save-end", "Save playlist and end", "", "primary") : ""}
@@ -1345,17 +1368,18 @@ async function clicked(a, id, buttonEl) {
     }
     case "finish":
     case "save-end":
-    case "export": {
-      const ending = a !== "export";
-      const buttons = modal.querySelectorAll("button");
-      if (ending) buttons.forEach((b) => (b.disabled = true));
+    case "save-playlist": {
+      const ending = a !== "save-playlist";
+      const playlistScope = modal.querySelector('[name="playlist-scope"]:checked')?.value;
+      const controls = modal.querySelectorAll("button, fieldset");
+      controls.forEach((el) => (el.disabled = true));
       let result;
       try {
         result = ending
-          ? await action("end", { savePlaylist: a === "save-end" })
-          : await action("export");
+          ? await action("end", { savePlaylist: a === "save-end", playlistScope })
+          : await action("export", { playlistScope });
       } finally {
-        if (ending) buttons.forEach((b) => (b.disabled = false));
+        controls.forEach((el) => (el.disabled = false));
       }
       if (ending) historyOpen = false;
       if (!result.url) return modal.close();

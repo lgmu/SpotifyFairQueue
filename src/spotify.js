@@ -6,9 +6,6 @@ const random = () => randomBytes(40).toString("base64url");
 function playable(t) {
   return t?.type === "track" && t.id && t.is_playable !== false && !t.is_local;
 }
-export function completedRequest(track) {
-  return track.reason === "played" && Boolean(track.by);
-}
 
 export function metadata(t) {
   check(playable(t), "This track is unavailable.");
@@ -416,16 +413,22 @@ export class Spotify {
     await this.api("me/library?" + query, value ? "PUT" : "DELETE");
     return value;
   }
-  async export(p) {
+  async export(p, scope = "requests") {
+    check(scope === "requests" || scope === "all", "Invalid playlist selection.");
     const tracks = [
       ...new Set(
         p.history
-          .filter(completedRequest)
+          .filter((t) => t.reason === "played" && (scope === "all" || t.by))
           .reverse()
           .map((t) => "spotify:track:" + t.id),
       ),
     ];
-    check(tracks.length, "No FairQueue requests have finished playing yet.");
+    check(
+      tracks.length,
+      scope === "all"
+        ? "No songs have finished playing yet."
+        : "No FairQueue requests have finished playing yet.",
+    );
     const playlist = await this.api("me/playlists", "POST", {
       name: p.name,
       public: false,

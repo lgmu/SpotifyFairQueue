@@ -106,7 +106,8 @@ input {
   width: 100%;
   font-size: 16px;
 }
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: 22px;
   height: 22px;
   accent-color: var(--accent);
@@ -363,11 +364,6 @@ button.heart:hover {
 .heart[aria-pressed="true"] path {
   fill: currentColor;
 }
-@media (max-width: 440px) {
-  .host .eyebrow:has(.heart) .source {
-    display: none;
-  }
-}
 .details.waiting {
   display: flex;
   flex-direction: column;
@@ -522,7 +518,6 @@ h2 span {
 }
 article {
   padding: 12px 0;
-  border-bottom: 1px solid var(--line);
   gap: 16px;
 }
 .num {
@@ -559,16 +554,36 @@ article {
   --art: 48px;
   --number: 24px;
   --action: 36px;
-  --columns: var(--number) var(--art) minmax(0, 1fr) 19% 5ch;
+  --columns: var(--number) var(--art) minmax(0, 1fr) 19% calc(68 * var(--unit, 1px));
 }
-.queue article {
+.queue .queue-columns {
+  align-items: center;
+  column-gap: calc(16 * var(--unit, 1px));
+}
+.queue-columns:not(.sectionhead) {
+  margin-top: 16px;
+  color: var(--dim);
+  font-size: 14px;
+}
+.queue-columns > h2 {
+  grid-column: 1 / 4;
+}
+.added-by-label {
+  grid-column: 4;
+  text-align: center;
+}
+.queue:has(.queue-columns) article .person,
+.queue-exit .person {
+  justify-content: center;
+}
+.queue :is(article, .queue-columns) {
   display: grid;
   grid-template-columns: var(--columns) var(--action);
 }
-.display .queue article {
+.display .queue :is(article, .queue-columns) {
   grid-template-columns: var(--columns);
 }
-.guest .queue article {
+.guest .queue :is(article, .queue-columns) {
   grid-template-columns: var(--columns) calc(2 * var(--action));
 }
 .queue-exit {
@@ -623,8 +638,9 @@ article.queue-exit {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.duration {
-  text-align: right;
+.duration,
+.duration-label {
+  text-align: center;
 }
 .invite {
   text-align: center;
@@ -739,6 +755,24 @@ dialog:has(> .tools) > .sectionhead {
   padding: 20px 0 16px;
   border-bottom: 1px solid var(--line);
 }
+.playlist-options {
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.playlist-options label {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+.playlist-options input {
+  flex: none;
+  margin: 0;
+}
+.playlist-options label:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
 .tools {
   display: grid;
   gap: 8px;
@@ -778,7 +812,7 @@ button.danger {
 .guest .layout {
   display: block;
 }
-.queue .sectionhead {
+.queue .sectionhead:not(.queue-columns) {
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -894,10 +928,6 @@ button.danger {
   text-decoration: underline;
 }
 
-.host article,
-.display article {
-  border-bottom: 0;
-}
 .display article {
   font-size: clamp(16px, 1.42vw, 30px);
 }
@@ -1018,7 +1048,7 @@ button.danger {
   .guest .queue:not(.mine) {
     --columns: var(--number) var(--art) minmax(0, 1fr) 25%;
   }
-  .guest .queue:not(.mine):not(:has(.actions)) article {
+  .guest .queue:not(.mine):not(:has(.actions)) :is(article, .queue-columns) {
     grid-template-columns: var(--columns);
   }
   .queue.mine .person,
@@ -1028,8 +1058,15 @@ button.danger {
   article .person {
     font-size: 12px;
   }
+  .queue .queue-columns {
+    column-gap: 8px;
+  }
+  .queue .queue-columns > span {
+    font-size: 12px;
+  }
   article .duration,
-  .display .queue .sectionhead > span {
+  .queue .duration-label,
+  .queue.mine .queue-columns {
     display: none;
   }
   .song strong {
@@ -1145,6 +1182,7 @@ button.danger {
   font-variant-numeric: tabular-nums;
 }
 #results article {
+  border-bottom: 1px solid var(--line);
   gap: 10px;
 }
 #results .cover {

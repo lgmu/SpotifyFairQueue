@@ -26,7 +26,7 @@ import { nextUp } from "./tracks.js";
 import { advance, catalog, demo } from "./demo.js";
 import { spotifyCredentials } from "./credentials.js";
 import { createSearch } from "./search.js";
-import { Spotify, completedRequest, metadata } from "./spotify.js";
+import { Spotify, metadata } from "./spotify.js";
 
 const DEFAULT_PORT = 27173;
 const hash = (s) => createHash("sha256").update(s).digest("hex");
@@ -175,7 +175,7 @@ export function build({
           delivery: p.delivery,
           deliveryStatus: p.recovery?.status,
           failed: p.failed ?? [],
-          canExport: !mock && p.history.some(completedRequest),
+          canExport: !mock && p.history.some((t) => t.reason === "played"),
         });
     }
     return result;
@@ -383,7 +383,7 @@ export function build({
     check(p, "Start a party first.");
     if (a === "export") {
       check(!mock, "Demo mode");
-      return { url: await api.export(p) };
+      return { url: await api.export(p, b.playlistScope) };
     }
     check(!p.ended, "Party ended.");
     switch (a) {
@@ -391,7 +391,7 @@ export function build({
         // Keep the room open if Spotify cannot finish the export.
         const savePlaylist = b.savePlaylist === true;
         check(!savePlaylist || !mock, "Demo mode");
-        const url = savePlaylist ? await api.export(p) : undefined;
+        const url = savePlaylist ? await api.export(p, b.playlistScope) : undefined;
         previewPending = false;
         api.preview = null;
         p.ended = true;

@@ -735,6 +735,12 @@ label,
 .warning {
   margin: 16px 0;
 }
+#confirm-title {
+  overflow-wrap: anywhere;
+}
+#confirm-form {
+  margin: 0;
+}
 dialog:has(> .tools) {
   padding-top: 0;
   scroll-padding-top: 80px;

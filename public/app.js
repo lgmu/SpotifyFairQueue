@@ -3,7 +3,8 @@ import { nextUp, requestConflict, sameRecording } from "./tracks.js";
 
 const $ = (s) => document.querySelector(s),
   main = $("#main"),
-  modal = $("#dialog");
+  modal = $("#dialog"),
+  confirmation = $("#confirmation");
 const host = location.pathname === "/host",
   display = location.pathname === "/display",
   guest = !host && !display;
@@ -855,6 +856,7 @@ function connect() {
       location.reload();
       return;
     }
+    if (confirmation.open && (!state.active || (guest && !state.me))) confirmation.close();
     if ((!state.active || !state.me) && modal.open && guest) modal.close();
     syncHeart();
     stamp = Date.now();
@@ -900,7 +902,9 @@ function fitDialog() {
   modal.style.setProperty("--visible-top", view.offsetTop + "px");
   modal.style.setProperty("--visible-height", view.height + "px");
 }
-function openDialog() {
+function openDialog(target) {
+  // A confirmation opened over Settings shares its existing scroll lock.
+  if (modal.open) return target.showModal();
   const root = document.documentElement;
   const scrollY = window.scrollY;
   root.style.setProperty("--queue-offset", -scrollY + "px");
@@ -908,7 +912,7 @@ function openDialog() {
   fitDialog();
   window.visualViewport?.addEventListener("resize", fitDialog);
   window.visualViewport?.addEventListener("scroll", fitDialog);
-  modal.addEventListener(
+  target.addEventListener(
     "close",
     () => {
       window.visualViewport?.removeEventListener("resize", fitDialog);
@@ -919,7 +923,7 @@ function openDialog() {
     },
     { once: true },
   );
-  modal.showModal();
+  target.showModal();
 }
 function dialog(title, content) {
   modal.innerHTML =
@@ -927,7 +931,7 @@ function dialog(title, content) {
     content;
   modal.scrollTop = 0;
   modal.classList.toggle("song-picker", !!modal.querySelector("#results"));
-  if (!modal.open) openDialog();
+  if (!modal.open) openDialog(modal);
 }
 function playlistOptions() {
   const songs = state.history.filter((t) => t.reason === "played");
@@ -1264,6 +1268,26 @@ document.addEventListener("keydown", async (e) => {
     message(err);
   }
 });
+const confirmations = {
+  clear: ["Clear queue", "Remove all unlocked requests? The current song and locked request will keep their places."],
+  "clear-history": ["Clear history", "This clears past songs and unavailable requests, and resets repeat cooldowns. Future playlists will only include songs that finish after this point. Saved Spotify playlists won’t change."],
+  kick: ["Remove participant", "This removes the participant, their vote and their unlocked requests."],
+  quit: ["Quit party", "You’ll leave the party and lose your vote and unlocked requests."],
+  disconnect: ["Disconnect Spotify", "This disconnects Spotify and removes the saved login from this computer."],
+};
+function confirmAction(a, id) {
+  const [label, description] = confirmations[a];
+  const name = a === "kick" && member(id)?.name;
+  $("#confirm-title").textContent = name ? `Remove ${name}?` : label + "?";
+  $("#confirm-message").textContent = description;
+  confirmation.querySelector(".danger").textContent = label;
+  // Escape closes a native dialog without changing its previous return value.
+  confirmation.returnValue = "";
+  openDialog(confirmation);
+  return new Promise((resolve) => {
+    confirmation.addEventListener("close", () => resolve(confirmation.returnValue === "confirm"), { once: true });
+  });
+}
 async function clicked(a, id, buttonEl) {
   switch (a) {
     case "heart":
@@ -1376,16 +1400,14 @@ async function clicked(a, id, buttonEl) {
       return;
     case "end": {
       const offer = state.canExport && state.connected;
-      const prompt = state.mock
-        ? "End this demo session?"
-        : !state.canExport
-          ? "No songs have finished playing yet."
-          : !state.connected
-            ? "Reconnect Spotify to save a playlist before ending the session."
-            : "";
+      let content = "";
+      if (offer) content = playlistOptions();
+      else if (state.mock) content = "<p>End this demo session?</p>";
+      else if (state.canExport)
+        content = "<p>Reconnect Spotify to save a playlist before ending the session.</p>";
       dialog(
         "End session?",
-        `${offer ? playlistOptions() : `<p>${prompt}</p>`}
+        `${content}
          ${state.locked && !state.mock ? "<p>Spotify may still play the reserved song.</p>" : ""}
          <div class="tools">
            ${offer ? button("save-end", "Save playlist and end", "", "primary") : ""}
@@ -1461,21 +1483,9 @@ async function clicked(a, id, buttonEl) {
       );
       return;
   }
-  if (
-    ["kick", "quit", "clear", "clear-history", "disconnect"].includes(a) &&
-    !confirm(
-      {
-        kick: "Remove this person and their pending songs?",
-        quit: "Quit the party? Your vote and unlocked requests will be removed.",
-        clear: "Remove all unlocked requests?",
-        "clear-history": "Clear this party’s history and reset song cooldowns? Future playlists will only include songs that finish after this point. Saved Spotify playlists won’t change.",
-        disconnect: "Disconnect Spotify and forget the saved login on this computer?",
-      }[a],
-    )
-  )
-    return;
+  if (confirmations[a] && !(await confirmAction(a, id))) return;
   await action(a, { id, key: id });
-  if (modal.open) modal.close();
+  if (modal.contains(buttonEl)) modal.close();
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-a]");
@@ -1485,7 +1495,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (b.hasAttribute("aria-busy")) return;
-  const keepFocus = ["submit", "open", "toggle-panel"].includes(b.dataset.a);
+  const keepFocus = confirmations[b.dataset.a] || ["submit", "open", "toggle-panel"].includes(b.dataset.a);
   if (keepFocus) b.setAttribute("aria-busy", "true");
   else b.disabled = true;
   try {
@@ -1507,6 +1517,7 @@ function message(err) {
   modal.scrollTop = 0;
 }
 document.addEventListener("submit", async (e) => {
+  if (e.target.method === "dialog") return;
   e.preventDefault();
   const f = e.target,
     a = f.dataset.form,

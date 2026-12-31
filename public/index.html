@@ -25,6 +25,19 @@
     </header>
     <main id="main"><p>Connecting to the party…</p></main>
     <dialog id="dialog"></dialog>
+    <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <div class="sectionhead">
+        <h2 id="confirm-title"></h2>
+        <button class="icon" form="confirm-form" value="cancel" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M6 18L18 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p id="confirm-message"></p>
+      <form method="dialog" class="tools" id="confirm-form">
+        <button class="danger" value="confirm"></button>
+        <button value="cancel" autofocus>Cancel</button>
+      </form>
+    </dialog>
     <div id="toast" role="status"></div>
   </body>
 </html>

@@ -48,16 +48,15 @@ export function join(p, name) {
   name = label(name, 22);
   check(p.open, "Joining is closed.");
   check(
-    !p.people.some((u) => !u.quit && u.name.toLowerCase() === name.toLowerCase()),
+    !p.people.some((u) => !u.removed && u.name.toLowerCase() === name.toLowerCase()),
     "That name is already taken.",
   );
   const user = { id: randomUUID(), name, color: p.people.length % 8 };
   p.people.push(user);
   return user;
 }
-export function removeParticipant(p, user, quit = false) {
+export function removeParticipant(p, user) {
   user.removed = true;
-  user.quit = quit;
   delete user.session;
   p.pending = p.pending.filter((t) => t.by !== user.id);
   if (p.vote) p.vote.voters = p.vote.voters.filter((id) => id !== user.id);

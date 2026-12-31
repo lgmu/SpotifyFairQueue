@@ -586,7 +586,7 @@ export function build({
         const user = p?.people.find((u) => !u.removed && u.session === who.guest);
         check(user && !p.ended, "Join as a participant first.");
         if (a === "quit") {
-          removeParticipant(p, user, true);
+          removeParticipant(p, user);
           res.header("set-cookie", cookie("guest", "") + "; Max-Age=0");
         } else setVote(p, user, b.id, b.value);
       } else if (

@@ -1757,6 +1757,22 @@ test("skip voting counts joined participants once and waits for Spotify to chang
   assert.equal((await h.state()).vote.count, 0);
 });
 
+test("only active participants reserve their nicknames", async (t) => {
+  const server = build({ ...opts, mock: true });
+  t.after(() => server.app.close());
+  const host = browser(server, true), a = browser(server), b = browser(server);
+  await host.req("/host");
+  assert.equal((await a.post("join", { name: "Sam" })).statusCode, 200);
+  assert.equal((await b.post("join", { name: "sam" })).statusCode, 400);
+  assert.equal((await a.post("quit")).statusCode, 200);
+  assert.equal((await b.post("join", { name: "Sam" })).statusCode, 200);
+  const id = (await b.state()).me;
+  assert.equal((await host.post("kick", { id })).statusCode, 200);
+  assert.equal((await a.post("join", { name: "Sam" })).statusCode, 200);
+  assert.notEqual((await a.state()).me, id);
+  assert.equal((await b.state()).me, undefined);
+});
+
 test("unanimity, leaving, kicking and settings changes update skip votes", async (t) => {
   const server = build({ ...opts, mock: true });
   t.after(() => server.app.close());

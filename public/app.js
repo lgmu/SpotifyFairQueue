@@ -954,11 +954,14 @@ function accentOptions() {
       </label>`).join("")}</div>
   </fieldset>`;
 }
+function updateSkipThreshold(enabled) {
+  modal.querySelector('[data-setting="skipPercent"]').disabled = !enabled;
+}
 function settings() {
   const s = state.settings;
   dialog(
     "Party settings",
-    `
+    `<div class="settings-content">
 ${!state.mock && !state.connected ? button("connect", "Connect Spotify") : ""}
 ${
   state.active
@@ -982,11 +985,13 @@ ${[
     : ""
 }
 <p>Local addresses · ${esc(state.addresses?.join(", "))}</p>
+</div>
 <div class="tools">
 ${state.active && !state.mock ? button("export", "Save as playlist") : ""}
 ${!state.mock && (state.connected || state.savedLogin) ? button("disconnect", "Disconnect Spotify", "", "danger") : ""}
 </div>`,
   );
+  if (state.active) updateSkipThreshold(s.skipVoting);
 }
 function searchField(placeholder) {
   return `<div class="search-field">
@@ -1513,8 +1518,10 @@ function message(err) {
   const el = document.createElement("p");
   el.className = "warning";
   el.textContent = err.message;
-  modal.querySelector(".sectionhead").after(el);
-  modal.scrollTop = 0;
+  const content = modal.querySelector(".settings-content");
+  if (content) content.prepend(el);
+  else modal.querySelector(".sectionhead").after(el);
+  (content || modal).scrollTop = 0;
 }
 document.addEventListener("submit", async (e) => {
   if (e.target.method === "dialog") return;
@@ -1571,6 +1578,7 @@ document.addEventListener("change", async (e) => {
     return;
   }
   try {
+    if (el.dataset.setting === "skipVoting") updateSkipThreshold(el.checked);
     if (el.dataset.setting)
       await action("settings", {
         key: el.dataset.setting,

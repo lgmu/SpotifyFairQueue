@@ -28,6 +28,20 @@ function matchesQueueRelease(p, track, inQueue = false) {
   );
 }
 
+function confirmReservation(p, queue) {
+  const position = queue.findIndex((entry) => {
+    if (entry?.type !== "track" || !entry.id) return false;
+    const track = trackInfo(entry);
+    return sameRecording(p.locked, track) || matchesQueueRelease(p, track, true);
+  });
+  if (position >= 0) {
+    p.delivery = "sent";
+    p.recovery.status = position === 0 ? "queued" : "behind";
+    p.recovery.missing = 0;
+    return position + 1;
+  }
+}
+
 function playingAs(request, item) {
   return {
     ...request,
@@ -161,6 +175,7 @@ export class Spotify {
     this.staleVolumes = null;
     this.volume = null;
     this.supportsVolume = false;
+    this.privatePlayer = null;
     this.lastTrack = null;
   }
   async api(path, method = "GET", body) {
@@ -172,6 +187,16 @@ export class Spotify {
     if (Date.now() > this.expires) await this.renew();
     const headers = { Authorization: "Bearer " + this.access };
     if (body !== undefined) headers["Content-Type"] = "application/json";
+    // Count outbound attempts only. Never retain queries, song IDs or playlist IDs.
+    let counter;
+    if (this.usage) {
+      const route = path.split("?")[0]
+        .replace(/^tracks\/[^/]+$/, "tracks/{id}")
+        .replace(/^playlists\/[^/]+\//, "playlists/{id}/");
+      counter = this.usage[method + " /" + route] ??= { calls: 0, limited: 0 };
+      counter.calls++;
+      this.usageChanged = true;
+    }
     let res;
     try {
       res = await fetch("https://api.spotify.com/v1/" + path, {
@@ -192,9 +217,14 @@ export class Spotify {
     }
     if (!res.ok) {
       if (res.status === 401) this.expires = 0;
-      if (res.status === 429)
+      if (res.status === 429) {
+        if (counter) {
+          counter.limited++;
+          this.usageChanged = true;
+        }
         this.retry =
           Date.now() + 1000 * (Number(res.headers.get("retry-after")) || 30);
+      }
       const raw = await res.text().catch(() => "");
       let details;
       try {
@@ -322,9 +352,11 @@ export class Spotify {
     this.staleVolumes = null;
     this.volume = null;
     this.readVolume(device);
+    this.privatePlayer = null;
     this.lastTrack = null;
   }
   async control(action, value, privateAction) {
+    this.privatePlayer = null;
     check(this.device, "Select a playback device.");
     const toggle = action === "toggle";
     if (toggle) action = privateAction === "play" ? "play" : "pause";
@@ -466,12 +498,40 @@ export class Spotify {
     }
     this.preview = {
       tracks,
-      expires: Date.now() + 15000,
+      expires: Date.now() + 30000,
     };
   }
   // The server serializes playback updates with guest mutations.
   async sync(p, save, observed = () => {}, skippedFrom = null) {
     check(this.device, "Select a playback device.");
+    // Only a masked player needs a queue read on every poll. Reuse its
+    // device check for unchanged playback, never for transitions or writes.
+    const cached = this.privatePlayer;
+    this.privatePlayer = null;
+    let snapshot;
+    if (
+      cached?.device === this.device &&
+      Date.now() < cached.until &&
+      p.current?.privateSession &&
+      !skippedFrom &&
+      (p.locked || !p.pending.length)
+    ) {
+      snapshot = await this.api("me/player/queue");
+      const current = snapshot?.currently_playing;
+      if (
+        current?.type === "track" &&
+        current.id === p.current.id &&
+        Array.isArray(snapshot.queue)
+      ) {
+        const position = p.recovery && confirmReservation(p, snapshot.queue);
+        if (!p.recovery || position) {
+          this.privatePlayer = cached;
+          observed(true);
+          this.previewQueue(p, p.current, snapshot, position);
+          return;
+        }
+      }
+    }
     const state = await this.api("me/player");
     const device = state?.device;
     const selected = device?.id === this.device;
@@ -479,7 +539,6 @@ export class Spotify {
     // Private Session can mask both the track and is_playing. The queue is
     // account-wide, so only read it for the selected active device.
     const privateSession = selected && device.is_private_session === true;
-    let snapshot;
     let track = state?.item;
     if (privateSession) {
       check(
@@ -487,7 +546,7 @@ export class Spotify {
         "Select the active Spotify device for Private Session.",
       );
       if (!track) {
-        snapshot = await this.api("me/player/queue");
+        snapshot ??= await this.api("me/player/queue");
         track = snapshot?.currently_playing;
       }
       check(
@@ -499,6 +558,7 @@ export class Spotify {
       check(false, "Start music on the selected device, then resume sync.");
     }
     const item = metadata(track);
+    const playerCheckedAt = Date.now();
     this.lastTrack = item.id;
     const old = p.current;
     const progress = privateSession ? null : state.progress_ms || 0;
@@ -571,6 +631,8 @@ export class Spotify {
       ? await this.reconcileReservation(p, save, snapshot, canSubmit, device)
       : undefined;
     this.previewQueue(p, item, snapshot, position);
+    if (privateSession && !state.item)
+      this.privatePlayer = { device: this.device, until: playerCheckedAt + 30000 };
   }
 
   async reconcileReservation(p, save, snapshot, canSubmit, device) {
@@ -590,17 +652,8 @@ export class Spotify {
       recovery.missing = 0;
       return;
     }
-    const position = queue.findIndex((entry) => {
-      if (entry?.type !== "track" || !entry.id) return false;
-      const track = trackInfo(entry);
-      return sameRecording(p.locked, track) || matchesQueueRelease(p, track, true);
-    });
-    if (position >= 0) {
-      p.delivery = "sent";
-      recovery.status = position === 0 ? "queued" : "behind";
-      recovery.missing = 0;
-      return position + 1;
-    }
+    const position = confirmReservation(p, queue);
+    if (position) return position;
     if (
       !canSubmit ||
       device.is_restricted ||

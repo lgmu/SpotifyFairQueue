@@ -43,6 +43,23 @@ const interfaces = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
     .filter((n) => n.family === "IPv4" && !n.internal)
     .map((n) => ({ name, address: n.address })),
 );
+export function pollInterval(p, connected) {
+  const { current, recovery } = p;
+  const confirming = recovery && !["queued", "behind"].includes(recovery.status);
+  if (current?.privateSession) {
+    // Private playback has no progress signal to predict the next transition.
+    if (confirming) return 4000;
+    return connected ? 10000 : 30000;
+  }
+  if (!current?.playing) return connected ? 15000 : 30000;
+  if (confirming) return 2000;
+  // Observe the end of each track so a normal transition isn't recorded as a skip.
+  const remaining = current.ms - current.progress;
+  if (!Number.isFinite(remaining)) return 10000;
+  if (remaining <= 15000) return 2000;
+  const interval = connected ? 10000 : 30000;
+  return Math.min(interval, Math.max(2000, remaining - 15000));
+}
 export function build({
   mock = false,
   port = DEFAULT_PORT,
@@ -77,6 +94,7 @@ export function build({
   // Wait for a fresh player reading before advancing the progress bar.
   if (!mock && p?.current) p.current.playing = false;
   if (p) {
+    if (!mock && !p.ended) api.usage = p.usage ??= {};
     p.settings.skipVoting ??= true;
     p.settings.skipPercent ??= 50;
     if (p.current) p.vote ??= { id: randomUUID(), voters: [], skipping: false };
@@ -180,12 +198,14 @@ export function build({
           deliveryStatus: p.recovery?.status,
           failed: p.failed ?? [],
           canExport: !mock && p.history.some((t) => t.reason === "played"),
+          usage: p.usage,
         });
     }
     return result;
   }
   function push() {
     save();
+    api.usageChanged = false;
     for (const [res, who] of clients)
       res.write("data: " + JSON.stringify(view(who)) + "\n\n");
   }
@@ -195,6 +215,17 @@ export function build({
     tail = run.catch(() => {});
     return run;
   }
+  // Searches, like checks and failed commands can finish without a room update.
+  app.addHook("onResponse", async () => {
+    if (!api.usageChanged) return;
+    await serial(() => {
+      if (!api.usageChanged) return;
+      save();
+      api.usageChanged = false;
+      for (const [res, who] of clients)
+        if (who.host) res.write("data: " + JSON.stringify(view(who)) + "\n\n");
+    });
+  });
   app.setErrorHandler((e, req, res) =>
     res.code(e.statusCode || 500).send({
       songConflict: e.songConflict,
@@ -327,6 +358,7 @@ export function build({
     return track;
   }
   function resetPlayback() {
+    api.privatePlayer = null;
     previewPending = false;
     api.preview = null;
     if (p?.current) delete p.current.privateAction;
@@ -380,6 +412,7 @@ export function build({
       resetPlayback();
       resetSearch();
       p = mock ? demo() : party(name);
+      if (!mock) api.usage = p.usage = {};
       p.name = name;
       error = "";
       lastTick = Date.now();
@@ -400,6 +433,7 @@ export function build({
         previewPending = false;
         api.preview = null;
         p.ended = true;
+        api.usage = null;
         p.open = false;
         return { ok: true, url };
       }
@@ -720,12 +754,7 @@ export function build({
       // A temporary empty player read during a skip is not an empty queue.
       previewPending = Boolean(retry && transient);
       if (!retry) skip = null;
-      // Private playback can require two reads per poll.
-      let interval = 10000;
-      if (clients.size && !error) {
-        if (p.current?.privateSession) interval = 4000;
-        else if (p.current?.playing) interval = 2000;
-      }
+      const interval = error ? 10000 : pollInterval(p, clients.size);
       nextPoll = Date.now() + (retry ?? interval);
       push();
     }

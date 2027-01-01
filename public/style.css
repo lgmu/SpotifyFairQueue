@@ -823,6 +823,26 @@ dialog:has(> .settings-content) > .sectionhead {
 .settings-content > * {
   margin: 0;
 }
+#api-usage table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#api-usage :is(th, td) {
+  padding: 9px 0 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: inherit;
+  white-space: nowrap;
+}
+#api-usage th:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+#api-usage tbody th {
+  font: 0.85rem monospace;
+}
 .settings-content > label {
   min-height: 36px;
 }

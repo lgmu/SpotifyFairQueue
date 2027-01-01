@@ -869,6 +869,7 @@ function connect() {
     }
     if (state.accent !== next.accent) applyAccent(next.accent);
     state = next;
+    if (modal.open && $("#api-usage")) updateUsage();
     if (
       pendingVolume &&
       (state.device !== pendingVolume.device || !state.active)
@@ -887,7 +888,7 @@ function connect() {
     progress = state.current?.progress || 0;
     playing = state.current?.playing;
     const key = JSON.stringify(state, (k, v) =>
-      k === "progress" || k === "volume" ? undefined : v,
+      k === "progress" || k === "volume" || k === "usage" ? undefined : v,
     );
     const slider = $("#volume");
     if (slider?.matches(":active")) {
@@ -981,6 +982,22 @@ function accentOptions() {
 function updateSkipThreshold(enabled) {
   modal.querySelector('[data-setting="skipPercent"]').disabled = !enabled;
 }
+function updateUsage() {
+  const rows = Object.entries(state.usage ?? {}).sort((a, b) => b[1].calls - a[1].calls);
+  const total = rows.reduce((sum, [, row]) => sum + row.calls, 0);
+  $("#api-usage").innerHTML = `
+    <strong>${total.toLocaleString()} Web API ${total === 1 ? "request" : "requests"}</strong>
+    <p>${esc(state.name)} · ${state.active ? "Current party" : "Last party"}</p>
+    ${total ? `<table>
+      <thead><tr><th>Endpoint</th><th>Calls</th><th>429s</th></tr></thead>
+      <tbody>${rows.map(([route, row]) =>
+        `<tr><th scope="row">${esc(route)}</th><td>${row.calls.toLocaleString()}</td><td>${row.limited}</td></tr>`
+      ).join("")}</tbody>
+    </table>
+    <p>429s count requests Spotify blocked due to rate or quota limits.</p>`
+    : "<p>No requests recorded yet.</p>"}
+    <p>Counts reset when a new party starts.</p>`;
+}
 function settings() {
   const s = state.settings;
   dialog(
@@ -1008,6 +1025,7 @@ ${[
   .join("")}`
     : ""
 }
+${state.usage ? button("usage", "Spotify API usage") : ""}
 <p>Local addresses · ${esc(state.addresses?.join(", "))}</p>
 </div>
 <div class="tools">
@@ -1055,7 +1073,7 @@ function setupLookup() {
       return hint("Type at least 3 characters for live results.");
     if (input.length > 160) return hint("Enter up to 160 characters.");
     hint("Waiting for you to finish typing…");
-    timer = setTimeout(() => lookup(true), 550);
+    timer = setTimeout(() => lookup(true), 900);
   }
   async function lookup(live) {
     const input = field.value.trim();
@@ -1362,6 +1380,11 @@ async function clicked(a, id, buttonEl) {
       modal.querySelector("input").select();
       return;
     }
+    case "usage":
+      dialog("Spotify API usage", `<div class="settings-content" id="api-usage"></div>
+        <div class="tools">${button("settings", "Back to settings")}</div>`);
+      updateUsage();
+      return;
     case "settings":
       settings();
       return;

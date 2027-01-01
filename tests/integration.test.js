@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build } from "../src/server.js";
+import { build, pollInterval } from "../src/server.js";
 import { nextUp, requestConflict } from "../src/tracks.js";
 import { Spotify } from "../src/spotify.js";
 import { party, add } from "../src/party.js";
@@ -213,7 +213,7 @@ test("search and pasted links expose cooldowns for skipped recordings without ch
   const search = async () => (await g.post("search", { input: "track" })).json()[0];
   assert.equal((await search()).playedAgo, undefined);
   current = "C".repeat(22);
-  now += 10001;
+  now += 30001;
   await server.tick();
   now += 12000;
   assert.deepEqual((await g.state()).history, []);
@@ -307,7 +307,7 @@ test("background recovery restores a missing request after an unexpected track",
   await g.post("join", { name: "Sam" });
   await g.post("add", { input: "spotify:track:" + song });
   const poll = async () => {
-    now += 10001;
+    now += 30001;
     await server.tick();
     const state = await h.state();
     assert.equal(state.error, "");
@@ -408,7 +408,9 @@ test("timeout recovery checks the entire queue and requires consecutive reliable
   assert.equal(sp.preview.tracks.length, 8);
   assert.ok(sp.preview.tracks.every((t) => t.manual));
   queue = [];
-  await sync(16000);
+  await sync(29999);
+  assert.equal(saved.recovery.status, "behind");
+  await sync(1);
   queue = null;
   await sync(2000);
   queue = [];
@@ -884,7 +886,7 @@ test("Spotify preview stays alongside pending and locked requests without duplic
   await host.post("start", { name: "Preview" });
   await guest.post("join", { name: "Sam" });
   const poll = async () => {
-    now += 10001;
+    now += 30001;
     await server.tick();
     return host.state();
   };
@@ -894,16 +896,19 @@ test("Spotify preview stays alongside pending and locked requests without duplic
   assert.deepEqual(first.queue, []);
   assert.deepEqual(first.history, []);
   assert.deepEqual((await guest.state()).spotifyPreview, first.spotifyPreview);
-  await poll();
+  now += 29999;
+  await server.tick();
   assert.equal(reads, 1);
   assert.equal(writes, 0);
   await guest.post("add", { input: "spotify:track:" + requested });
   assert.deepEqual((await host.state()).spotifyPreview, first.spotifyPreview);
-  const reserved = await poll();
+  now += 1;
+  await server.tick();
+  const reserved = await host.state();
   assert.equal(reserved.locked.id, requested);
   assert.deepEqual(reserved.spotifyPreview, first.spotifyPreview);
   assert.deepEqual((await poll()).spotifyPreview, first.spotifyPreview);
-  assert.equal(reads, 2);
+  assert.equal(reads, 3);
   assert.equal(writes, 1);
   current = requested;
   assert.equal((await poll()).spotifyPreview[0].id, requested + "0");
@@ -918,7 +923,9 @@ test("Spotify preview stays alongside pending and locked requests without duplic
   assert.equal(writes, 1);
 });
 
-test("private playback follows queue IDs, preserves reservations and returns to normal sync", async () => {
+test("private playback follows queue IDs, preserves reservations and returns to normal sync", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
   const sp = new Spotify();
   sp.device = "speaker";
   const device = { id: sp.device, is_private_session: true, is_active: true };
@@ -974,8 +981,10 @@ test("private playback follows queue IDs, preserves reservations and returns to 
     is_playing: true,
     progress_ms: 1234,
   });
-  await sync();
   assert.equal(reads, 5);
+  now += 30000;
+  await sync();
+  assert.equal(reads, 6); // The queue preview also expired.
   assert.equal(p.current.privateSession, false);
   assert.equal(p.current.progress, 1234);
   assert.equal(p.current.playing, true);
@@ -1863,4 +1872,181 @@ test("a lower threshold or a non-voter quitting can pass an existing vote", asyn
   assert.notEqual(vote.id, second);
   assert.equal(vote.required, 1);
   assert.equal(vote.count, 0);
+});
+
+test("adaptive polls protect transitions and reservation checks", () => {
+  const current = { ms: 180000, progress: 5000, playing: true };
+  const room = { current };
+  assert.equal(pollInterval(room, true), 10000);
+  assert.equal(pollInterval(room, false), 30000);
+  room.recovery = { status: "checking" };
+  assert.equal(pollInterval(room, true), 2000);
+  room.recovery.status = "queued";
+  assert.equal(pollInterval(room, true), 10000);
+  current.progress = 162000;
+  assert.equal(pollInterval(room, false), 3000);
+  current.progress = 165000;
+  assert.equal(pollInterval(room, true), 2000);
+  current.playing = false;
+  assert.equal(pollInterval(room, true), 15000);
+});
+
+test("private polling speeds up only while confirming a reservation", () => {
+  const room = { current: { privateSession: true, playing: null, progress: null } };
+  for (const status of [null, "queued", "behind"]) {
+    room.recovery = status && { status };
+    assert.equal(pollInterval(room, true), 10000);
+    assert.equal(pollInterval(room, false), 30000);
+  }
+  for (const status of ["checking", "waiting", "restoring"]) {
+    room.recovery = { status };
+    assert.equal(pollInterval(room, true), 4000);
+    assert.equal(pollInterval(room, false), 4000);
+  }
+});
+
+test("host usage counts outbound attempts by route, survives restart and resets per party", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "fairqueue-usage-"));
+  const spotify = new Spotify();
+  spotify.access = "test";
+  const create = () => build({ ...opts, spotify, dbPath: join(dir, "test.sqlite") });
+  let server = create();
+  t.after(async () => {
+    await server.app.close();
+    rmSync(dir, { recursive: true });
+  });
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.includes("/search?")) return Response.json({ tracks: { items: [] } });
+    if (url.includes("/tracks/")) return Response.json(item("song"));
+    return Response.json({}, { status: 429 });
+  });
+  let h = browser(server, true);
+  const g = browser(server);
+  await h.req("/host");
+  await h.post("start", { name: "Friday" });
+  await g.post("join", { name: "Guest" });
+  for (const input of ["Example", "example"])
+    assert.equal((await g.post("search", { input })).statusCode, 200);
+  for (const id of ["A", "B"])
+    await g.post("preview", { input: "spotify:track:" + id.repeat(22) });
+  await assert.rejects(spotify.api("playlists/secret/items", "POST", {}), /429/);
+  await assert.rejects(spotify.api("me/player"), /rate limit/);
+  const expected = {
+    "GET /search": { calls: 1, limited: 0 },
+    "GET /tracks/{id}": { calls: 2, limited: 0 },
+    "POST /playlists/{id}/items": { calls: 1, limited: 1 },
+  };
+  assert.deepEqual((await h.state()).usage, expected);
+  assert.equal((await g.state()).usage, undefined);
+  assert.equal((await h.req("/state?display=1")).json().usage, undefined);
+  await server.app.close();
+  server = create();
+  h = browser(server, true);
+  await h.req("/host");
+  assert.deepEqual((await h.state()).usage, expected);
+  await h.post("end");
+  assert.deepEqual((await h.state()).usage, expected);
+  await h.post("start", { name: "Saturday" });
+  assert.deepEqual((await h.state()).usage, {});
+});
+
+test("masked playback checks the queue every poll and refreshes the player after 30 seconds or a command", async (t) => {
+  let now = 100000, players = 0, queues = 0;
+  t.mock.method(Date, "now", () => now);
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const p = party("Private");
+  const device = { id: sp.device, is_private_session: true, is_active: true };
+  sp.api = async (path) => {
+    if (path === "me/player") {
+      players++;
+      return { device: { ...device }, item: null };
+    }
+    if (path.startsWith("me/player/pause?")) return;
+    assert.equal(path, "me/player/queue");
+    queues++;
+    return { currently_playing: item("song"), queue: [item("next" + queues)] };
+  };
+  const poll = () => sp.sync(p, () => {});
+  for (let i = 1; i <= 3; i++) {
+    await poll();
+    assert.equal(players, 1);
+    assert.equal(queues, i);
+    assert.equal(sp.preview.tracks[0].id, "next" + i);
+    now += 10000;
+  }
+  await poll();
+  assert.equal(players, 2);
+  assert.equal(queues, 4);
+  await sp.control("pause");
+  await poll();
+  assert.equal(players, 3);
+  assert.equal(queues, 5);
+});
+
+test("private queue changes and new reservations verify the device before advancing or writing", async () => {
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const p = party("Private");
+  let active = true, current = "song", writes = 0;
+  const calls = [];
+  sp.api = async (path, method) => {
+    calls.push(path.split("?")[0]);
+    if (path === "me/player")
+      return { device: { id: sp.device, is_active: active, is_private_session: true } };
+    if (method === "POST") {
+      writes++;
+      return;
+    }
+    return { currently_playing: item(current), queue: [] };
+  };
+  const poll = () => sp.sync(p, () => {});
+  await poll();
+  add(p, "Sam", { id: "request", ms: 180000 });
+  active = false;
+  await assert.rejects(poll(), /active Spotify device/);
+  assert.equal(writes, 0);
+  assert.equal(p.pending.length, 1);
+  active = true;
+  await poll();
+  assert.equal(writes, 1);
+  current = "request";
+  active = false;
+  await assert.rejects(poll(), /active Spotify device/);
+  assert.deepEqual(calls.slice(-2), ["me/player/queue", "me/player"]);
+  assert.equal(p.current.id, "song");
+  assert.equal(p.locked.id, "request");
+  assert.equal(writes, 1);
+});
+
+test("private recovery confirms from the queue alone but rechecks the player before retrying", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const sp = new Spotify();
+  sp.device = "speaker";
+  const p = party("Private");
+  add(p, "Sam", { id: "request", ms: 180000 });
+  const calls = [];
+  let queue = [];
+  sp.api = async (path, method) => {
+    if (method === "POST") return calls.push("write");
+    calls.push(path);
+    if (path === "me/player")
+      return { device: { id: sp.device, is_active: true, is_private_session: true } };
+    return { currently_playing: item("song"), queue };
+  };
+  const poll = () => sp.sync(p, () => {});
+  await poll();
+  now += 4000;
+  queue = [item("request")];
+  await poll();
+  assert.deepEqual(calls, ["me/player", "me/player/queue", "write", "me/player/queue"]);
+  assert.equal(p.recovery.status, "queued");
+  queue = [];
+  now += 10000;
+  await poll();
+  assert.equal(p.recovery.missing, 1);
+  now += 4000;
+  await poll();
+  assert.deepEqual(calls.slice(-3), ["me/player/queue", "me/player", "write"]);
 });

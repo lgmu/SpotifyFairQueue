@@ -1724,6 +1724,22 @@ button.device {
 .skip-votes.inactive {
   visibility: hidden;
 }
+.display .skip-votes {
+  font-size: calc(20 * var(--unit, 1px));
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffca85;
+  background: #ffae5d1f;
+  border-left: 0.2em solid #ffae5d;
+  border-radius: 0.25em;
+  padding: 0.3em 0.6em;
+  text-wrap: balance;
+}
+@media (max-width: 760px) {
+  .display .skip-votes {
+    font-size: 16px;
+  }
+}
 .host .skip-votes {
   justify-self: center;
   text-align: center;
@@ -1851,7 +1867,6 @@ button.device {
   .display .header-action,
   .display .eyebrow,
   .display .credit,
-  .display .skip-votes,
   .display .sectionhead > span,
   .display h2 span {
     font-size: calc(16 * var(--unit));

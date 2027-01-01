@@ -15,6 +15,7 @@ import {
   join,
   label,
   lastPlayed,
+  nickname,
   order,
   party,
   removeParticipant,
@@ -582,6 +583,12 @@ export function build({
         const key = randomUUID();
         join(p, b.name).session = hash(key);
         res.header("set-cookie", cookie("guest", key) + "; Max-Age=86400");
+      } else if (a === "nickname") {
+        check(p && !p.ended, "No active party.");
+        const user = p.people.find((u) => !u.removed && u.id === b.id);
+        check(user, "Unknown participant.");
+        check(who.host || user.session === who.guest, "You can only change your own nickname.");
+        user.name = nickname(p, b.name, user);
       } else if (a === "quit" || a === "vote") {
         const user = p?.people.find((u) => !u.removed && u.session === who.guest);
         check(user && !p.ended, "Join as a participant first.");

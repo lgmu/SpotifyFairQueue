@@ -1757,6 +1757,38 @@ test("skip voting counts joined participants once and waits for Spotify to chang
   assert.equal((await h.state()).vote.count, 0);
 });
 
+test("guests rename themselves and hosts rename active guests without changing turns", async (t) => {
+  const server = build({ ...opts, mock: true });
+  t.after(() => server.app.close());
+  const host = browser(server, true), a = browser(server), b = browser(server);
+  await host.req("/host");
+  await a.post("join", { name: "Sam" });
+  await b.post("join", { name: "Jo" });
+  const id = (await a.state()).me;
+  const rename = async (client, name) =>
+    (await client.post("nickname", { id, name })).statusCode;
+  await a.post("add", { input: "demo19" });
+  await a.post("vote", { id: (await a.state()).vote.id, value: true });
+  await host.post("open");
+  assert.equal(await rename(b, "Other"), 400);
+  assert.equal(await rename(browser(server), "Other"), 400);
+  assert.equal(await rename(host, " jo "), 400);
+  assert.equal(await rename(a, " "), 400);
+  assert.equal(await rename(a, "x".repeat(23)), 400);
+  assert.equal(await rename(a, " SAM "), 200);
+  assert.equal((await host.state()).people.find((u) => u.id === id).name, "SAM");
+  assert.equal(await rename(host, "Robin"), 200);
+  const after = await a.state();
+  assert.equal(after.me, id);
+  assert.equal(after.people.find((u) => u.id === id).name, "Robin");
+  assert.ok([after.locked, ...after.queue].some((track) => track?.by === id));
+  assert.equal(after.vote.count, 1);
+  await host.post("open");
+  assert.equal((await browser(server).post("join", { name: "Sam" })).statusCode, 200);
+  await host.post("kick", { id });
+  assert.equal(await rename(host, "Other"), 400);
+});
+
 test("only active participants reserve their nicknames", async (t) => {
   const server = build({ ...opts, mock: true });
   t.after(() => server.app.close());

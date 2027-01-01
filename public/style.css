@@ -730,13 +730,29 @@ dialog:has(> .qr-preview) {
 .member-row .person + span {
   grid-column: 1;
   padding-left: calc(var(--avatar-size) + 4 * var(--unit, 1px));
+  font-size: 12px;
 }
-.member-row button {
+.member-row button[data-a="kick"] {
   grid-column: 2;
   grid-row: 1 / 3;
 }
-.members div > span + span {
-  font-size: 12px;
+button.person {
+  justify-self: start;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: inherit;
+  color: var(--text);
+}
+button.person svg {
+  width: 14px;
+  height: 14px;
+  color: var(--dim);
+}
+button.person:is(:hover, :focus-visible) svg {
+  color: var(--accent);
 }
 html.dialog-open {
   overflow: hidden;

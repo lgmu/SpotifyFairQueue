@@ -44,13 +44,19 @@ export function party(name) {
     },
   };
 }
-export function join(p, name) {
+export function nickname(p, name, current) {
   name = label(name, 22);
-  check(p.open, "Joining is closed.");
   check(
-    !p.people.some((u) => !u.removed && u.name.toLowerCase() === name.toLowerCase()),
+    !p.people.some((u) =>
+      u !== current && !u.removed && u.name.toLowerCase() === name.toLowerCase()
+    ),
     "That name is already taken.",
   );
+  return name;
+}
+export function join(p, name) {
+  check(p.open, "Joining is closed.");
+  name = nickname(p, name);
   const user = { id: randomUUID(), name, color: p.people.length % 8 };
   p.people.push(user);
   return user;

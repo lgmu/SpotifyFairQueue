@@ -65,6 +65,7 @@ const icons = {
   next: "M5 5L15 12 5 19ZM19 5V19",
   previous: "M19 5L9 12 19 19ZM5 5V19",
   close: "M6 6L18 18M6 18L18 6",
+  pencil: "M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
   logout: "M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5",
   grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
   down: "M5 9L12 16 19 9",
@@ -110,11 +111,17 @@ async function action(a, b = {}, signal) {
   return v;
 }
 const member = (id) => state.people?.find((u) => u.id === id);
-function person(id) {
+function person(id, editable = false) {
   const u = member(id);
-  return u
-    ? `<span class="person"><b style="--user:${colors[u.color]}">${esc(Array.from(u.name)[0].toUpperCase())}</b><span title="${esc(u.name)}">${esc(u.name)}</span></span>`
-    : '<span class="person">Spotify</span>';
+  if (!u) return '<span class="person">Spotify</span>';
+  const name = esc(u.name);
+  const avatar = `<b style="--user:${colors[u.color]}">${esc(Array.from(u.name)[0].toUpperCase())}</b>`;
+  if (!editable)
+    return `<span class="person">${avatar}<span title="${name}">${name}</span></span>`;
+  const label = guest ? "Change your nickname" : "Rename " + name;
+  return `<button class="person" data-a="nickname" data-id="${esc(id)}" aria-label="${label}" title="${label}" aria-haspopup="dialog">
+    ${avatar}<span>${name}</span>${icon("pencil")}
+  </button>`;
 }
 // Local vector sleeve collection for simulated tracks.
 function art(n) {
@@ -465,13 +472,13 @@ ${display ? '<div class="display-list" role="region" aria-label="People" tabinde
       .filter((u) => !u.removed)
       .map(
         (u) =>
-          `<div class="member-row" data-member="${esc(u.id)}">${person(u.id)}<span>${[state.locked, ...state.queue].filter((t) => t?.by === u.id).length} in queue (${u.total} total)</span>${host ? small("kick", "Remove participant", "close", u.id) : ""}</div>`,
+          `<div class="member-row" data-member="${esc(u.id)}">${person(u.id, host)}<span>${[state.locked, ...state.queue].filter((t) => t?.by === u.id).length} in queue (${u.total} total)</span>${host ? small("kick", "Remove participant", "close", u.id) : ""}</div>`,
       )
       .join("") || "<p>Waiting for guests</p>"
   }${display ? "</div>" : ""}</section>`;
 }
-function form(a, placeholder, value = "") {
-  return `<form data-form="${a}"><input required maxlength="${a === "join" ? 22 : 32}" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(value)}"><button class="primary">${{ start: "Start party", join: "Join party", rename: "Rename" }[a]}</button></form>`;
+function form(a, placeholder, value = "", id = "") {
+  return `<form data-form="${a}" data-id="${esc(id)}"><input required maxlength="${a === "join" || a === "nickname" ? 22 : 32}" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(value)}"><button class="primary">${{ start: "Start party", join: "Join party", rename: "Rename", nickname: "Save" }[a]}</button></form>`;
 }
 function volumeControl() {
   const volume = pendingVolume?.value ?? state.volume ?? 0;
@@ -794,7 +801,7 @@ function render(live = false) {
   $("#top").innerHTML =
     `${s.mock ? '<span class="badge">Demo</span>' : ""}${display ? "" : displayLink}
 ${s.active && s.name ? peopleControls(users) : ""}
-${guest && inParty ? person(s.me) + small("quit", "Quit party", "logout", "", "quit") : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}
+${guest && inParty ? person(s.me, true) + small("quit", "Quit party", "logout", "", "quit") : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}
 ${host ? small("settings", "Settings", "settings", "", "header-action") : ""}`;
   if (!inParty) {
     stopMotion();
@@ -1348,6 +1355,13 @@ async function clicked(a, id, buttonEl) {
     case "undo-vote":
       await action("vote", { id, value: a === "vote" });
       return;
+    case "nickname": {
+      const user = member(id);
+      dialog(guest ? "Change your nickname" : "Rename guest",
+        form("nickname", "Nickname", user.name, id));
+      modal.querySelector("input").select();
+      return;
+    }
     case "settings":
       settings();
       return;
@@ -1520,7 +1534,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (b.hasAttribute("aria-busy")) return;
-  const keepFocus = confirmations[b.dataset.a] || ["submit", "open", "toggle-panel", "enlarge-qr"].includes(b.dataset.a);
+  const keepFocus = confirmations[b.dataset.a] || ["submit", "open", "toggle-panel", "enlarge-qr", "nickname"].includes(b.dataset.a);
   if (keepFocus) b.setAttribute("aria-busy", "true");
   else b.disabled = true;
   try {
@@ -1552,7 +1566,7 @@ document.addEventListener("submit", async (e) => {
     b = f.querySelector("button.primary");
   b.disabled = true;
   try {
-    await action(a, { name: input });
+    await action(a, { name: input, id: f.dataset.id });
     modal.close();
     if (a === "join") connect();
   } catch (err) {

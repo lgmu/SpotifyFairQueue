@@ -353,7 +353,8 @@ test("Next up preserves repeats, skips episodes and limits only suggestions", ()
   const queue = [
     item("first"), item("second"), { type: "episode" }, item("fourth"),
     item("reserved"), item("after"), item("reserved"), item("after"),
-    item("four"), item("last"), item("hidden"),
+    item("four"), item("five"), item("six"), item("seven"), item("eight"),
+    item("nine"), item("ten"), item("hidden"),
   ];
   sp.previewQueue({}, null, { queue }, 5);
   const room = {
@@ -365,7 +366,8 @@ test("Next up preserves repeats, skips episodes and limits only suggestions", ()
   const tracks = nextUp(room);
   assert.deepEqual(tracks.map((t) => t.id), [
     "first", "second", "fourth", "reserved", "pending",
-    "after", "reserved", "after", "four", "last",
+    "after", "reserved", "after", "four", "five",
+    "six", "seven", "eight", "nine", "ten",
   ]);
   assert.deepEqual(tracks.filter((t) => t.manual), tracks.slice(0, 3));
   assert.equal(requestConflict(room, room.locked), "Already queued · #4");
@@ -870,7 +872,7 @@ test("Spotify preview stays alongside pending and locked requests without duplic
           ...(writes && current === "external" ? [item(requested)] : []),
           null,
           { ...item("podcast"), type: "episode" },
-          ...Array.from({ length: 6 }, (_, i) => item(current + i)),
+          ...Array.from({ length: 11 }, (_, i) => item(current + i)),
         ],
       };
     }
@@ -892,7 +894,7 @@ test("Spotify preview stays alongside pending and locked requests without duplic
   };
   const first = await poll();
   assert.deepEqual(first.spotifyPreview.map((t) => t.id),
-    ["external0", "external1", "external2", "external3", "external4"]);
+    Array.from({ length: 10 }, (_, i) => "external" + i));
   assert.deepEqual(first.queue, []);
   assert.deepEqual(first.history, []);
   assert.deepEqual((await guest.state()).spotifyPreview, first.spotifyPreview);

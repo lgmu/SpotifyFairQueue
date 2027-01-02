@@ -370,9 +370,9 @@ ${host ? (history ? button("clear-history", "Clear history") : button("clear", "
 ${guest ? button("request", "Add song", "add", "primary") : ""}
 </div>`
 }</div>
-${display ? '<div class="display-list" role="region" aria-label="Upcoming songs" tabindex="0">' : ""}
 ${guest && before >= 0 && !history ? `<p>Your next song is #${before + 1}${state.current?.privateSession ? "" : ` · about <span id="wait-minutes" data-ahead="${ahead}">${waitMinutes(ahead)}</span> min away`}</p>` : ""}
 ${!display && selected.length ? `<div class="queue-columns">${columns}</div>` : ""}
+${guest ? "" : '<div class="display-list">'}
 ${
   selected
     .map((t, index) => {
@@ -384,18 +384,22 @@ ${song(t, t.manual ? "Manually queued" : "")}<span class="person spotify-source"
       }
       const fixed = !history && state.locked && t.key === state.locked.key;
       const minePending = guest && t.by === state.me && !history && !fixed;
+      const reorder = minePending
+        ? small("reorder", "Drag or choose a position for " + t.title, "grip", t.key, "grip")
+        : "";
       const key = history ? `history:${index}:${t.id}` : `fair:${t.key}`;
-      return `<article data-queue-key="${esc(key)}"><span class="num">${number}${fixed ? '<span title="Locked request" role="img" aria-label="Locked request">' + icon("lock") + "</span>" : ""}</span>${song(t, fixed ? deliveryLabel() : "")}${person(t.by)}
+      return `<article data-queue-key="${esc(key)}"><span class="num">${number}${fixed ? '<span title="Locked request" role="img" aria-label="Locked request">' + icon("lock") + "</span>" : reorder}</span>${song(t, fixed ? deliveryLabel() : "")}${person(t.by)}
 <span class="duration">${time(t.ms)}</span>
-${minePending || (host && !history && !fixed) ? `<div class="actions">${minePending ? small("reorder", "Drag or choose a position for " + t.title, "grip", t.key, "grip") : ""}${small("remove", "Remove", "close", t.key)}</div>` : ""}</article>`;
+${minePending || (host && !history && !fixed) ? `<div class="actions">${small("remove", "Remove", "close", t.key)}</div>` : ""}</article>`;
     })
     .join("") || (history ? "<p>No songs here yet</p>" : mine ? "<p>You have no songs in the queue.</p>" : "")
 }
+${guest ? "" : "</div>"}
 ${host && history && state.failed?.length ? `<h3>Unavailable requests</h3>
 ${state.failed.slice().reverse().map((t) =>
   `<article data-queue-key="failed:${esc(t.key)}"><span class="num">–</span>${song(t)}${person(t.by)}</article>`
 ).join("")}` : ""}
-${display ? "</div>" : ""}</section>`;
+</section>`;
 }
 let previewSerial = 0;
 function spotifyKeys(tracks) {
@@ -429,11 +433,8 @@ function inviteLink() {
 }
 function invite() {
   return `<section class="invite" id="invitation" ${!panels.invitation ? "hidden" : ""}>
-    <h2>Scan to join</h2>
-    <figure>
-      <button data-a="enlarge-qr" aria-label="Enlarge QR code" aria-haspopup="dialog">${qrImage}</button>
-      <figcaption>${inviteLink()}</figcaption>
-    </figure>
+    <div class="sectionhead"><h2>Join</h2></div>
+    <button data-a="enlarge-qr" aria-label="Enlarge QR code and show guest address" aria-haspopup="dialog">${qrImage}</button>
   </section>`;
 }
 function guestWelcome() {
@@ -469,7 +470,7 @@ function joinToggle() {
 }
 function members() {
   return `<section class="members" id="participants" ${!panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>Guests</h2>${host ? joinToggle() : ""}</div>
-${display ? '<div class="display-list" role="region" aria-label="Guests" tabindex="0">' : ""}${
+<div class="display-list" role="region" aria-label="Guests" tabindex="0">${
     state.people
       .filter((u) => !u.removed)
       .map(
@@ -480,7 +481,7 @@ ${display ? '<div class="display-list" role="region" aria-label="Guests" tabinde
             ${host ? small("kick", "Remove guest", "close", u.id) : ""}</div>`,
       )
       .join("") || "<p>Waiting for guests</p>"
-  }${display ? "</div>" : ""}</section>`;
+  }</div></section>`;
 }
 function form(a, placeholder, value = "", id = "") {
   return `<form data-form="${a}" data-id="${esc(id)}"><input required maxlength="${a === "join" || a === "nickname" ? 22 : 32}" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(value)}"><button class="primary">${{ start: "Start party", join: "Join party", rename: "Rename", nickname: "Save" }[a]}</button></form>`;
@@ -537,7 +538,7 @@ function patchSections(parent, next) {
     if (!el) return fresh;
     if (
       el.matches(
-        ".layout, .player, .details, .playback-output, .queue, .display-list, article[data-queue-key], .members, .members .sectionhead",
+        ".layout, .sidebar, .player, .details, .playback-output, .queue, .display-list, article[data-queue-key], .members, .members .sectionhead",
       )
     ) {
       if (el.className !== fresh.className) el.className = fresh.className;
@@ -573,7 +574,6 @@ function stopQueueMotion() {
     if (el.classList.contains("queue-exit")) el.remove();
   }
   queueAnimations.clear();
-  delete main.dataset.queueMoving;
 }
 function stopMotion() {
   stopQueueMotion();
@@ -591,7 +591,6 @@ function animateRow(el, frames, duration) {
   animation.onfinish = () => {
     if (queueAnimations.get(el) !== animation) return;
     queueAnimations.delete(el);
-    if (!queueAnimations.size) delete main.dataset.queueMoving;
     if (el.classList.contains("queue-exit")) el.remove();
   };
 }
@@ -607,14 +606,39 @@ function restoreScrollbar() {
 for (const event of ["wheel", "touchstart", "keydown", "pointerdown"])
   window.addEventListener(event, restoreScrollbar, { passive: true });
 
-function measureQueue(next, animate, trackChanged) {
+// Keep the full queue for the host. On the room display, fill the left
+// column first and hide everything past the last complete row.
+function fitQueue() {
+  const list = $(".queue .display-list");
+  const first = list?.firstElementChild;
+  if (!first?.matches("article")) return;
+  const rows = list.children;
+  let count = Math.ceil(rows.length / 2);
+  if (display) {
+    first.hidden = false;
+    const columns = getComputedStyle(list).display === "grid" ? 2 : 1;
+    const top = list.getBoundingClientRect().top + scrollY;
+    const available = innerHeight - top - parseFloat(getComputedStyle(main).paddingBottom);
+    const height = first.getBoundingClientRect().height;
+    const capacity = Math.max(0, Math.floor(available / height));
+    count = Math.min(Math.ceil(rows.length / columns), capacity);
+    for (let i = 0; i < rows.length; i++) {
+      const hidden = i >= count * columns;
+      if (rows[i].hidden !== hidden) rows[i].hidden = hidden;
+    }
+  }
+  list.style.setProperty("--queue-rows", Math.max(1, count));
+}
+const queueResize = display ? new ResizeObserver(fitQueue) : null;
+if (display) window.addEventListener("resize", fitQueue);
+
+function measureQueue(next, animate) {
   const rows = [...main.querySelectorAll(queueItems)];
   const incoming = [...next.querySelectorAll(queueItems)];
   const key = (el) => el.dataset.queueKey;
   const changed = rows.length !== incoming.length ||
     rows.some((row, i) => key(row) !== key(incoming[i]));
-  const resetList = display && (changed || trackChanged) && $(".queue .display-list");
-  if (!changed) return { resetList };
+  if (!changed) return;
 
   if (
     !display && rows.length !== incoming.length &&
@@ -624,26 +648,23 @@ function measureQueue(next, animate, trackChanged) {
     clearTimeout(scrollbarTimer);
     scrollbarTimer = setTimeout(restoreScrollbar, 1200);
   }
-  if (!animate) return { resetList };
-  // Exclude the scroll distance from animated row moves.
-  if (resetList) resetList.scrollTop = 0;
+  if (!animate) return;
   const keys = new Set(incoming.map(key));
   const before = new Map();
-  const clip = resetList && resetList.getBoundingClientRect();
   for (const row of rows) {
+    if (row.hidden) continue;
     const rect = row.getBoundingClientRect();
     const leaving = !keys.has(key(row));
     const style = getComputedStyle(row);
     before.set(row, {
       rect,
       top: row.offsetTop,
+      left: row.offsetLeft,
       opacity: queueAnimations.has(row) ? Number(style.opacity) : 1,
-      columns: leaving && visible(rect) &&
-        (!clip?.height || (rect.top >= clip.top - 1 && rect.bottom <= clip.bottom + 1))
-        ? style.gridTemplateColumns : null,
+      columns: leaving && visible(rect) ? style.gridTemplateColumns : null,
     });
   }
-  return { before, resetList };
+  return before;
 }
 
 // Detached rows must not participate in reconciliation, focus or drag targets.
@@ -673,11 +694,14 @@ function animateQueue(before) {
   // if a second event only appends a song and its destination hasn't changed.
   const moves = [];
   for (const row of main.querySelectorAll(queueItems)) {
+    if (row.hidden) continue;
     const old = before.get(row);
-    if (old && old.top === row.offsetTop) continue;
+    // Fade rows crossing the column break instead of sliding across other songs.
+    const sameColumn = old && old.left === row.offsetLeft;
+    if (sameColumn && old.top === row.offsetTop) continue;
     const rect = row.getBoundingClientRect();
     if (!visible(rect) && !(old && visible(old.rect))) continue;
-    moves.push({ row, old });
+    moves.push({ row, old: sameColumn ? old : null });
   }
   for (const { row } of moves) queueAnimations.get(row)?.cancel();
   const deltas = moves.map(({ row, old }) =>
@@ -776,20 +800,12 @@ function patchParty(html, live) {
     animate && changed && track && player.dataset.track
       ? measurePlayer(player)
       : null;
-  const { before, resetList } = (display || updating) && !historyOpen
-    ? measureQueue(template.content, animate, changed)
-    : {};
-  // Snap targets follow animated transforms. Suspend snapping before moving
-  // rows and restore it once the last animation finishes.
-  if (display && before) main.dataset.queueMoving = "";
+  const before = updating && !historyOpen && measureQueue(template.content, animate);
   patchSections(main, template.content);
-  // Scroll snapping can follow the old first row when a new one is inserted.
-  if (resetList) resetList.scrollTop = 0;
   main.querySelector(".player").dataset.track = track;
-  if (before) {
-    animateQueue(before);
-    if (!queueAnimations.size) delete main.dataset.queueMoving;
-  }
+  if (!guest) fitQueue();
+  if (display && !player) queueResize.observe($(".queue .display-list"));
+  if (before) animateQueue(before);
   if (fields) crossfadePlayer(player, fields);
 }
 function render(live = false) {
@@ -804,11 +820,12 @@ function render(live = false) {
   session.title = session.textContent;
   const displayLink = '<a class="button header-action" target="_blank" rel="noopener" href="/display" title="Display" aria-label="Display">' + icon("display") + "</a>";
   $("#top").innerHTML =
-    `${s.mock ? '<span class="badge">Demo</span>' : ""}${display ? "" : displayLink}
+    `${s.mock ? '<span class="badge">Demo</span>' : ""}${host || (guest && !inParty) ? displayLink : ""}
 ${s.active && s.name ? peopleControls(users) : ""}
 ${guest && inParty ? person(s.me, true) + small("quit", "Quit party", "logout", "", "quit") : ""}${display ? small("fullscreen", "Fullscreen", "expand", "", "header-action") : ""}
 ${host ? small("settings", "Settings", "settings", "", "header-action") : ""}`;
   if (!inParty) {
+    queueResize?.disconnect();
     stopMotion();
     // Keep the nickname field focused when other people join.
     if (guest && s.active && s.open && main.querySelector('[data-form="join"]')) {
@@ -827,7 +844,7 @@ ${
   }
   patchParty(`${host && s.error ? '<p class="warning">' + esc(s.error) + "</p>" : ""}
 ${host && !s.mock && !s.device ? setup() : ""}
-<div class="layout">${player()}${guest ? "" : invite()}${demoRequests()}${queue()}${guest ? "" : members()}</div>`, live);
+<div class="layout">${player()}${demoRequests()}${queue()}${guest ? "" : `<aside class="sidebar">${members()}${invite()}</aside>`}</div>`, live);
   updateHeart();
   update();
 }
@@ -1352,6 +1369,7 @@ document.addEventListener("keydown", async (e) => {
   }
 });
 const confirmations = {
+  remove: guest ? ["Remove song", "This song will be removed from the queue."] : null,
   clear: ["Clear queue", "Remove all unlocked requests? The current song and locked request will keep their places."],
   "clear-history": ["Clear history", "This clears past songs and unavailable requests, and resets repeat cooldowns. Future playlists will only include songs that finish after this point. Saved Spotify playlists won’t change."],
   kick: ["Remove guest", "This removes the guest, their vote and their unlocked requests."],
@@ -1362,7 +1380,10 @@ function confirmAction(a, id) {
   const [label, description] = confirmations[a];
   const name = a === "kick" && member(id)?.name;
   $("#confirm-title").textContent = name ? `Remove ${name}?` : label + "?";
-  $("#confirm-message").textContent = description;
+  const track = a === "remove" && state.queue.find((t) => t.key === id);
+  $("#confirm-message").textContent = track
+    ? `“${track.title}” by ${track.artist} will be removed from the queue.`
+    : description;
   confirmation.querySelector(".danger").textContent = label;
   // Escape closes a native dialog without changing its previous return value.
   confirmation.returnValue = "";
@@ -1435,6 +1456,7 @@ async function clicked(a, id, buttonEl) {
         // The toggle still works for this page when storage is blocked.
       }
       document.getElementById(id).hidden = !panels[id];
+      if (display) fitQueue();
       buttonEl.setAttribute("aria-expanded", panels[id]);
       buttonEl.title = panelTitle(id, buttonEl.getAttribute("aria-label"));
       return;

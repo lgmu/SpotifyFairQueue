@@ -493,7 +493,7 @@ export class Spotify {
         if (slot < position) track.manual = true;
         else suggestions++;
         tracks.push(track);
-        if (suggestions === 5) break;
+        if (suggestions === 10) break;
       }
     }
     this.preview = {

@@ -581,11 +581,6 @@ article {
 }
 .added-by-label {
   grid-column: 4;
-  text-align: center;
-}
-.queue:has(.queue-columns) article .person,
-.queue-exit .person {
-  justify-content: center;
 }
 .queue :is(article, .queue-columns) {
   display: grid;

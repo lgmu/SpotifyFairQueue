@@ -1475,6 +1475,10 @@ dialog.song-picker[open] {
   margin-top: 0;
 }
 @media (max-width: 760px), (pointer: coarse) {
+  #results .song strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   dialog.song-picker[open] {
     --top-gap: max(10px, env(safe-area-inset-top));
     --bottom-gap: max(10px, env(safe-area-inset-bottom));

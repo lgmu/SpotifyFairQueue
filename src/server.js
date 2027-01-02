@@ -152,6 +152,8 @@ export function build({
         participantCount: p.people.filter((person) => !person.removed).length,
       };
     if (p && (who.host || (result.active && (who.display || u)))) {
+      const vote = skipStatus(p, u);
+      const voters = showPeople && vote ? new Set(p.vote.voters) : null;
       const observedAt = mock ? lastTick : lastSync;
       // Count surviving requests, including skips omitted from public history.
       const totals = new Map();
@@ -163,8 +165,9 @@ export function build({
       Object.assign(result, {
         name: p.name,
         open: p.open,
-        vote: skipStatus(p, u),
+        vote,
         people: p.people.map(({ id, name, color, removed }) => ({
+          voted: voters?.has(id),
           total: showPeople ? (totals.get(id) ?? 0) : undefined,
           id,
           name,

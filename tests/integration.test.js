@@ -1749,12 +1749,17 @@ test("skip voting counts joined participants once and waits for Spotify to chang
   assert.equal((await a.state()).vote.voted, true);
   assert.equal((await b.state()).vote.voted, false);
   assert.equal((await h.state()).vote.count, 1);
+  const voters = (state) => state.people.filter((u) => u.voted).map((u) => u.name);
+  assert.deepEqual(voters(await h.state()), ["Sam"]);
+  assert.ok((await b.state()).people.every((u) => !("voted" in u)));
   await vote(a, false);
+  assert.deepEqual(voters(await h.state()), []);
   assert.equal((await h.state()).vote.count, 0);
   await vote(a);
   await vote(b);
   assert.equal(skips, 0);
   const display = (await h.req("/state?display=1")).json();
+  assert.deepEqual(voters(display), ["Sam", "Jo"]);
   assert.deepEqual(display.vote, { id, count: 2, total, required, skipping: false });
   await Promise.all([vote(c), vote(d)]);
   assert.equal(skips, 1);
@@ -1762,6 +1767,7 @@ test("skip voting counts joined participants once and waits for Spotify to chang
   now += 300;
   await server.tick();
   assert.equal((await h.state()).current.id, "new");
+  assert.deepEqual(voters(await h.state()), []);
   assert.equal((await vote(a)).statusCode, 400);
   assert.equal((await h.state()).vote.count, 0);
 });

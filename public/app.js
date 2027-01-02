@@ -270,16 +270,18 @@ const playingWave = `<svg class="playing-wave" viewBox="0 0 24 24" aria-hidden="
   <path d="M2 9v6"/><path d="M7 5v14"/><path d="M12 2v20"/>
   <path d="M17 6v12"/><path d="M22 9v6"/>
 </svg>`;
+const skipBadge = '<small class="skip-badge">Skip</small>';
 function skipVotes() {
   const v = state.vote;
   if (!v) return "";
   const hidden = !v.total || (display && !v.count);
-  const control = guest && !v.skipping
-    ? button(v.voted ? "undo-vote" : "vote", v.voted ? "Undo" : "Skip", "", "", v.id)
-    : "";
-  return `<div class="skip-votes${hidden ? " inactive" : ""}">${control}<div role="status">
-    ${v.skipping ? "Skipping…" : `${v.count}/${v.total} voted<span> to skip</span> · ${v.required} required`}
-  </div></div>`;
+  const control = guest
+    ? button(v.voted ? "undo-vote" : "vote", v.voted ? "Undo" : "Skip", "", "skip-badge", v.id)
+    : skipBadge;
+  return `<div class="skip-votes${hidden ? " inactive" : ""}">
+    ${v.skipping ? "" : control}
+    <span role="status">${v.skipping ? "Skipping…" : `<strong>${v.count}/${v.total}</strong> votes · ${v.required} required`}</span>
+  </div>`;
 }
 function player() {
   const t = state.current;
@@ -453,7 +455,7 @@ function peopleControls(users) {
       aria-label="${label}">${content}</button>`;
   }
   return toggle("invitation", "QR code", icon("qr")) +
-    toggle("participants", `people list (${users})`, count, "people");
+    toggle("participants", `guest list (${users})`, count, "people");
 }
 function joinToggle() {
   const action = state.open ? "Lock joins" : "Unlock joins";
@@ -466,13 +468,16 @@ function joinToggle() {
   </button>`;
 }
 function members() {
-  return `<section class="members" id="participants" ${!panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>People</h2>${host ? joinToggle() : ""}</div>
-${display ? '<div class="display-list" role="region" aria-label="People" tabindex="0">' : ""}${
+  return `<section class="members" id="participants" ${!panels.participants ? "hidden" : ""}><div class="sectionhead"><h2>Guests</h2>${host ? joinToggle() : ""}</div>
+${display ? '<div class="display-list" role="region" aria-label="Guests" tabindex="0">' : ""}${
     state.people
       .filter((u) => !u.removed)
       .map(
         (u) =>
-          `<div class="member-row" data-member="${esc(u.id)}">${person(u.id, host)}<span>${[state.locked, ...state.queue].filter((t) => t?.by === u.id).length} in queue (${u.total} total)</span>${host ? small("kick", "Remove participant", "close", u.id) : ""}</div>`,
+          `<div class="member-row" data-member="${esc(u.id)}">
+            <span class="member-name">${person(u.id, host)}${u.voted ? skipBadge : ""}</span>
+            <span>${[state.locked, ...state.queue].filter((t) => t?.by === u.id).length} in queue (${u.total} total)</span>
+            ${host ? small("kick", "Remove guest", "close", u.id) : ""}</div>`,
       )
       .join("") || "<p>Waiting for guests</p>"
   }${display ? "</div>" : ""}</section>`;
@@ -1349,7 +1354,7 @@ document.addEventListener("keydown", async (e) => {
 const confirmations = {
   clear: ["Clear queue", "Remove all unlocked requests? The current song and locked request will keep their places."],
   "clear-history": ["Clear history", "This clears past songs and unavailable requests, and resets repeat cooldowns. Future playlists will only include songs that finish after this point. Saved Spotify playlists won’t change."],
-  kick: ["Remove participant", "This removes the participant, their vote and their unlocked requests."],
+  kick: ["Remove guest", "This removes the guest, their vote and their unlocked requests."],
   quit: ["Quit party", "You’ll leave the party and lose your vote and unlocked requests."],
   disconnect: ["Disconnect Spotify", "This disconnects Spotify and removes the saved login from this computer."],
 };

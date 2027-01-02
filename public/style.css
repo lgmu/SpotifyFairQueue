@@ -744,7 +744,22 @@ dialog:has(> .qr-preview) {
   row-gap: 0;
   margin-bottom: 10px;
 }
-.member-row .person + span {
+.member-name {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--unit, 1px));
+}
+.skip-badge {
+  flex: none;
+  padding: 0.15em 0.65em;
+  border-radius: 999px;
+  background: #ffcf49;
+  color: #281e04;
+  font-size: calc(12 * var(--unit, 1px));
+  font-weight: 700;
+  line-height: 1.35;
+}
+.member-row .member-name + span {
   grid-column: 1;
   padding-left: calc(var(--avatar-size) + 4 * var(--unit, 1px));
   font-size: 12px;
@@ -1747,33 +1762,28 @@ button.device {
 .skip-votes {
   justify-self: start;
   max-width: 100%;
-  padding: 6px 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  color: #ffb569;
-  font-size: 14px;
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  gap: 0.5em;
+  color: var(--dim);
+  font-size: calc(20 * var(--unit, 1px));
+  font-weight: 400;
+  padding: 0.25em 0;
 }
-/* Keep the same line wrapping and row height before the first vote. */
+/* Reserve space for the first vote on the room display. */
 .skip-votes.inactive {
   visibility: hidden;
 }
-.display .skip-votes {
-  font-size: calc(20 * var(--unit, 1px));
-  font-weight: 700;
-  line-height: 1.2;
-  color: #ffca85;
-  background: #ffae5d1f;
-  border-left: 0.2em solid #ffae5d;
-  border-radius: 0.25em;
-  padding: 0.3em 0.6em;
-  text-wrap: balance;
+.skip-votes .skip-badge {
+  font-size: max(14px, 0.8em);
+}
+.skip-votes strong {
+  color: var(--text);
+  font-weight: 600;
 }
 @media (max-width: 760px) {
-  .display .skip-votes {
+  .skip-votes {
     font-size: 16px;
   }
 }
@@ -1789,11 +1799,12 @@ button.device {
 .skip-votes button {
   min-width: 64px;
   padding: 7px 10px;
-  background: #ffae5d;
-  color: #301805;
+  min-height: 40px;
+  border: 0;
 }
 .skip-votes button:hover {
-  background: #ffc184;
+  background: #ffdc7a;
+  color: #281e04;
 }
 .skip-votes [role="status"] {
   min-width: 0;
@@ -1811,11 +1822,6 @@ button.device {
   justify-self: center;
   justify-content: center;
   padding-block: 4px 0;
-}
-@media (max-width: 380px) {
-  .guest .skip-votes [role="status"] span {
-    display: none;
-  }
 }
 
 /* Scale the room display from a 1680 × 945 layout. On ultrawide screens,

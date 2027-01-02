@@ -1,5 +1,5 @@
 import { accents } from "./accents.js";
-import { nextUp, requestConflict, sameRecording } from "./tracks.js";
+import { nextUp, playlistId, requestConflict, sameRecording } from "./tracks.js";
 
 const $ = (s) => document.querySelector(s),
   main = $("#main"),
@@ -1099,11 +1099,17 @@ function setupLookup() {
   const form = modal.querySelector('[data-form="lookup"]');
   const field = form.querySelector("input");
   const results = $("#results");
-  let timer,
+  const searchHint = form.querySelector(".search-hint");
+  const initialHint = searchHint.textContent;
+  const submit = form.querySelector(".primary");
+  const placeholder = field.placeholder;
+  let playlist,
+    timer,
     controller,
     loading = "";
   const hint = (text) => {
-    results.textContent = text;
+    results.replaceChildren();
+    searchHint.textContent = text;
   };
   function cancel() {
     clearTimeout(timer);
@@ -1111,13 +1117,118 @@ function setupLookup() {
     loading = "";
   }
   modal.addEventListener("close", cancel, { once: true });
+  function startSearch(input, first) {
+    const { signal } = controller;
+    const heading = document.createElement("p");
+    const status = document.createElement("p");
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "more-results";
+    results.replaceChildren(heading, status, more);
+    results.scrollTop = 0;
+    let offset;
+
+    function displayPage(page) {
+      const start = catalog.length;
+      loadCatalog(page.tracks, true);
+      for (let i = start; i < catalog.length; i++)
+        status.insertAdjacentHTML("beforebegin", resultRow(catalog[i], i));
+      heading.textContent = `Spotify · ${catalog.length} ${catalog.length === 1 ? "track" : "tracks"}`;
+      offset = page.next ?? page.checkNext;
+      if (offset == null) {
+        more.remove();
+        if (!catalog.length) return showResults();
+        status.hidden = false;
+        status.textContent = "No more songs found.";
+      } else {
+        more.textContent = page.next == null ? "Check for more songs" : "Load more songs";
+        status.textContent = start === catalog.length ? "No new playable songs on this page." : "";
+        status.hidden = !status.textContent;
+      }
+      refreshResults();
+    }
+    more.onclick = async () => {
+      more.disabled = true;
+      more.textContent = "Loading…";
+      modal.querySelector(".warning")?.remove();
+      try {
+        const page = await action("search", { input, offset }, signal);
+        if (signal.aborted || !form.isConnected || !modal.open) return;
+        displayPage(page);
+      } catch (err) {
+        if (signal.aborted || !form.isConnected) return;
+        if (err.retryAt) livePausedUntil = err.retryAt;
+        more.textContent = "Retry loading songs";
+        message(err);
+      } finally {
+        more.disabled = false;
+      }
+    };
+    catalog = [];
+    displayPage(first);
+  }
+  function filterPlaylist() {
+    showResults(field.value.trim(), playlist);
+    results.scrollTop = 0;
+  }
+  async function loadMore() {
+    const current = playlist;
+    current.more.disabled = true;
+    current.more.textContent = "Loading…";
+    modal.querySelector(".warning")?.remove();
+    controller = new AbortController();
+    const { signal } = controller;
+    try {
+      const page = await action("search", { input: current.input, offset: current.next }, signal);
+      if (signal.aborted || !form.isConnected || !modal.open) return;
+      loadCatalog(page.tracks, true);
+      current.next = page.next;
+      if (page.next == null) current.more.remove();
+      showResults(field.value.trim(), current);
+    } catch (err) {
+      if (!signal.aborted && form.isConnected) message(err);
+    } finally {
+      current.more.disabled = false;
+      current.more.textContent = "Load more songs";
+    }
+  }
+  function browse(input, page) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.textContent = "Load more songs";
+    more.onclick = loadMore;
+    playlist = { input, name: page.name, next: page.next, more };
+    if (page.next != null) results.after(more);
+    field.value = "";
+    field.placeholder = "Filter by song or artist";
+    field.setAttribute("aria-label", field.placeholder);
+    submit.textContent = "Back";
+    submit.type = "button";
+    submit.onclick = (event) => {
+      event.preventDefault();
+      cancel();
+      more.remove();
+      playlist = null;
+      submit.onclick = null;
+      submit.textContent = "Search";
+      submit.type = "submit";
+      field.placeholder = placeholder;
+      field.setAttribute("aria-label", placeholder);
+      field.value = "";
+      schedule({});
+      field.focus({ preventScroll: true });
+    };
+    loadCatalog(page.tracks);
+    filterPlaylist();
+  }
   function schedule(e) {
+    if (playlist) return filterPlaylist();
     cancel();
     modal.querySelector(".warning")?.remove();
     const input = field.value.trim();
-    if (!input)
-      return hint("Type a song or artist, or paste a Spotify track link.");
+    if (!input) return hint(initialHint);
     if (e.isComposing) return;
+    if (playlistId(input)) return hint("Press Search to browse this public playlist.");
     if (/^(https?:|spotify:)/i.test(input))
       return hint("Press Search to preview this Spotify track.");
     if (Date.now() < livePausedUntil)
@@ -1138,11 +1249,16 @@ function setupLookup() {
     modal.querySelector(".warning")?.remove();
     hint("Searching Spotify…");
     try {
-      const tracks = /^(https?:|spotify:)/i.test(input)
-        ? [await action("preview", { input }, signal)]
-        : await action("search", { input, live }, signal);
+      const id = playlistId(input);
+      const preview = !id && /^(https?:|spotify:)/i.test(input);
+      const result = preview
+        ? await action("preview", { input }, signal)
+        : await action("search", { input, live, offset: 0 }, signal);
       if (signal.aborted || !form.isConnected || !modal.open) return;
-      loadCatalog(tracks);
+      searchHint.textContent = "";
+      if (id) return browse(input, result);
+      if (!preview) return startSearch(input, result);
+      loadCatalog([result]);
       showResults();
     } catch (err) {
       if (signal.aborted || !form.isConnected) return;
@@ -1157,27 +1273,45 @@ function setupLookup() {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    lookup(false);
+    if (!playlist) lookup(false);
   });
   field.focus({ preventScroll: true });
 }
 
 let cooldownTimer;
-function loadCatalog(tracks) {
-  catalog = tracks.map((track) => ({
-    ...track,
-    lastPlayed: track.playedAgo == null ? null : Date.now() - track.playedAgo,
-  }));
+function loadCatalog(tracks, append = false) {
+  if (!append) catalog = [];
+  for (const track of tracks) {
+    if (catalog.some((existing) => sameRecording(existing, track))) continue;
+    catalog.push({
+      ...track,
+      lastPlayed: track.playedAgo == null ? null : Date.now() - track.playedAgo,
+    });
+  }
 }
-function showResults(q = "") {
+function resultRow(t, i) {
+  const id = state.mock ? t.id : "spotify:track:" + t.id;
+  return `<article data-result="${i}">${song(t)}<span class="time">${time(t.ms)}</span>${small("submit", "Add " + t.title, "add", id)}</article>`;
+}
+function showResults(q = "", playlist) {
   const rows = catalog
     .map((t, i) => {
       if (!(t.title + " " + t.artist).toLowerCase().includes(q.toLowerCase()))
         return "";
-      const id = state.mock ? t.id : "spotify:track:" + t.id;
-      return `<article data-result="${i}">${song(t)}<span class="time">${time(t.ms)}</span>${small("submit", "Add " + t.title, "add", id)}</article>`;
+      return resultRow(t, i);
     })
     .join("");
+  if (playlist) {
+    const count = catalog.length;
+    const label = count === 1 ? "song" : "songs";
+    const loaded = playlist.next == null ? "" : " loaded";
+    const empty = count ? "No matching songs" : "No playable songs found";
+    $("#results").innerHTML =
+      `<p class="playlist-name"><strong>${esc(playlist.name)}</strong> · ${count} ${label}${loaded}</p>` +
+      (rows || `<p>${empty}</p>`);
+    refreshResults();
+    return;
+  }
   const heading = state.mock
     ? ""
     : `<p>Spotify · ${catalog.length} ${catalog.length === 1 ? "track" : "tracks"}</p>`;
@@ -1483,7 +1617,12 @@ async function clicked(a, id, buttonEl) {
       } else {
         dialog(
           "Add a song",
-          `<form data-form="lookup">${searchField("Song, artist or link")}<button class="primary">Search</button></form><div id="results" aria-live="polite"><p>Live results start after 3 characters. You can also paste a Spotify track link.</p></div>`,
+          `<form data-form="lookup">
+            ${searchField("Song, artist or link")}
+            <button class="primary">Search</button>
+            <p class="search-hint" role="status">Type a song or artist, or paste a Spotify track or public playlist link.</p>
+          </form>
+          <div id="results" aria-live="polite"></div>`,
         );
         setupLookup();
       }

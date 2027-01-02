@@ -192,7 +192,7 @@ export class Spotify {
     if (this.usage) {
       const route = path.split("?")[0]
         .replace(/^tracks\/[^/]+$/, "tracks/{id}")
-        .replace(/^playlists\/[^/]+\//, "playlists/{id}/");
+        .replace(/^playlists\/[^/]+/, "playlists/{id}");
       counter = this.usage[method + " /" + route] ??= { calls: 0, limited: 0 };
       counter.calls++;
       this.usageChanged = true;
@@ -265,10 +265,45 @@ export class Spotify {
       check(false, "Spotify returned unreadable data. Try again.");
     });
   }
-  async search(query) {
-    const params = new URLSearchParams({ q: query, type: "track", limit: 10 });
+  async playlist(id, offset) {
+    const path = "playlists/" + id;
+    const unavailable = "Choose a public playlist created by a Spotify user. Private and Spotify editorial playlists aren’t available.";
+    try {
+      const info = await this.api(path + "?fields=name,public");
+      check(info?.public === true, unavailable);
+      const page = await this.api(path + "/items?limit=100&offset=" + offset);
+      check(Array.isArray(page?.items), "Could not read this playlist.");
+      const tracks = page.items
+        .filter((entry) => entry && !entry.is_local)
+        .map((entry) => entry.item ?? entry.track)
+        .filter(playable)
+        .map(metadata);
+      return {
+        name: info.name,
+        tracks,
+        next: page.next && page.items.length ? offset + page.items.length : null,
+      };
+    } catch (err) {
+      if ([403, 404].includes(err.statusCode)) check(false, unavailable);
+      throw err;
+    }
+  }
+  async search(query, offset = 0) {
+    const params = new URLSearchParams({ q: query, type: "track", limit: 10, offset });
     const data = await this.api("search?" + params);
-    return (data?.tracks?.items || []).filter(playable).map(metadata);
+    const page = data?.tracks;
+    const items = page?.items ?? [];
+    const nextOffset = offset + 10;
+    const more = page?.next || page?.total > nextOffset;
+    // A missing next link can be inconclusive. Allow a manual check after
+    // a full page or a nonempty continuation, stopping at an empty page.
+    const canCheck = items.length > 0 && nextOffset < 1000;
+    return {
+      tracks: items.filter(playable).map(metadata),
+      next: canCheck && more ? nextOffset : null,
+      checkNext: canCheck && !more && (offset > 0 || items.length === 10)
+        ? nextOffset : null,
+    };
   }
   readVolume(device) {
     this.supportsVolume = device.supports_volume !== false;

@@ -24,7 +24,7 @@ import {
   trackId,
 } from "./party.js";
 import { accents } from "../public/accents.js";
-import { nextUp } from "./tracks.js";
+import { nextUp, playlistId } from "./tracks.js";
 import { advance, catalog, demo } from "./demo.js";
 import { spotifyCredentials } from "./credentials.js";
 import { createSearch } from "./search.js";
@@ -582,14 +582,20 @@ export function build({
     check(allowed(), "Join an active party first.");
     check(api.access, "Connect Spotify first.");
     try {
-      const tracks = await current(
+      const result = await current(
         req.body?.input,
         req.body?.live === true,
         () => allowed() && !res.raw.destroyed,
+        req.body?.offset,
       );
       check(allowed(), "Join an active party first.");
+      const tracks = Array.isArray(result) ? result : result.tracks;
       remember(tracks);
-      return tracks.map(searchResult);
+      const rows = tracks.map(searchResult);
+      // Older clients request the first search page without an offset.
+      if (Array.isArray(result) || (req.body.offset == null && !playlistId(req.body.input)))
+        return rows;
+      return { ...result, tracks: rows };
     } catch (err) {
       if (err.statusCode !== 429) throw err;
       const seconds = Math.max(

@@ -591,6 +591,98 @@ test("joined guests search tracks, filter unavailable results and queue cached m
   assert.equal(calls.length, 1);
 });
 
+test("song search caches each offset and advances past unavailable tracks", async (t) => {
+  const calls = [];
+  const spotify = player(t, (url) => {
+    const params = new URL(url).searchParams;
+    const offset = Number(params.get("offset"));
+    calls.push([offset, params.get("limit")]);
+    return Response.json({
+      tracks: {
+        items: offset === 20 ? [] : offset ? [item("second")] : [null, item("first")],
+        next: offset ? null : "next page",
+      },
+    });
+  });
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true);
+  await h.req("/host");
+  await h.post("start", { name: "Room" });
+  const page = (offset) => h.post("search", { input: "AB", offset, live: offset > 0 });
+  for (const invalid of [-10, 1, 1000, "10"])
+    assert.equal((await page(invalid)).statusCode, 400);
+  const first = (await page(0)).json();
+  assert.equal(first.next, 10);
+  assert.deepEqual(first.tracks.map((t) => t.id), ["first"]);
+  const second = (await page(first.next)).json();
+  assert.equal(second.next, null);
+  assert.equal(second.checkNext, 20);
+  const end = (await page(second.checkNext)).json();
+  assert.equal(end.next, null);
+  assert.equal(end.checkNext, null);
+  assert.deepEqual(second.tracks.map((t) => t.id), ["second"]);
+  assert.deepEqual((await page(0)).json(), first);
+  assert.deepEqual((await page(10)).json(), second);
+  assert.deepEqual(calls, [[0, "10"], [10, "10"], [20, "10"]]);
+});
+
+test("guests browse public playlist pages and queue only the chosen song", async (t) => {
+  const id = "Ab".repeat(11), first = "A".repeat(22), second = "B".repeat(22);
+  const input = "https://open.spotify.com/intl-de/playlist/" + id + "?si=secret";
+  let visible = true;
+  const calls = [];
+  const spotify = player(t, (url) => {
+    const { pathname, searchParams } = new URL(url);
+    calls.push(pathname);
+    if (pathname === "/v1/playlists/" + id)
+      return Response.json({ name: "Dance", public: visible });
+    assert.equal(pathname, "/v1/playlists/" + id + "/items");
+    if (searchParams.get("offset") === "6")
+      return Response.json({ items: [{ item: item(second) }], next: null });
+    assert.equal(searchParams.get("offset"), "0");
+    return Response.json({
+      items: [
+        null, { item: null }, { item: item(first) },
+        { is_local: true, item: item("local") },
+        { item: { ...item("podcast"), type: "episode" } },
+        { item: { ...item("blocked"), is_playable: false } },
+      ],
+      next: "next page",
+    });
+  });
+  const server = build({ ...opts, spotify });
+  t.after(() => server.app.close());
+  const h = browser(server, true), g = browser(server);
+  await h.req("/host");
+  await h.post("start", { name: "Room" });
+  assert.equal((await g.post("search", { input })).statusCode, 400);
+  await g.post("join", { name: "Jo" });
+  assert.equal((await g.post("search", { input, offset: -1 })).statusCode, 400);
+  assert.equal(calls.length, 0);
+  const page = (await g.post("search", { input })).json();
+  assert.equal(page.name, "Dance");
+  assert.equal(page.next, 6);
+  assert.deepEqual(page.tracks.map((t) => t.id), [first]);
+  const last = (await g.post("search", {
+    input: "spotify:playlist:" + id, offset: page.next,
+  })).json();
+  assert.equal(last.next, null);
+  assert.deepEqual(last.tracks.map((t) => t.id), [second]);
+  assert.deepEqual((await h.state()).queue, []);
+  const request = { input: "spotify:track:" + second };
+  assert.equal((await g.post("add", request)).statusCode, 200);
+  assert.equal((await g.post("add", request)).statusCode, 400);
+  assert.deepEqual((await h.state()).queue.map((t) => t.id), [second]);
+  assert.equal(calls.length, 4);
+  assert.equal(JSON.stringify(spotify.usage).includes(id), false);
+  visible = false;
+  const hidden = await g.post("search", { input });
+  assert.equal(hidden.statusCode, 400);
+  assert.match(hidden.json().error, /public playlist/);
+  assert.equal(calls.length, 5);
+});
+
 test("skip outside FairQueue polls past a stale response and stops once the song changes", async (t) => {
   let now = 100000,
     reads = 0,

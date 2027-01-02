@@ -1,3 +1,11 @@
+export function playlistId(input) {
+  return typeof input === "string" && input.length <= 512
+    ? input.trim().match(
+        /^(?:spotify:playlist:|https:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?playlist\/)([a-zA-Z0-9]{22})\/?(?:[?#].*)?$/,
+      )?.[1]
+    : undefined;
+}
+
 // Spotify may play a different release of a requested recording. Keep
 // both IDs to recognize the original request during playback.
 export function trackInfo(t) {

@@ -1,3 +1,4 @@
+import { playlistId } from "./tracks.js";
 import { check } from "./party.js";
 
 // One bounded catalog cache per room. Search never holds the playback queue.
@@ -36,28 +37,36 @@ export function createSearch(api, beforeSearch) {
       });
     }
     if (job.live) automatic.push(now);
-    const tracks = await api.search(job.query);
+    // Check visibility on each page, even if the playlist was public earlier.
+    if (job.id) return api.playlist(job.id, job.offset);
+    const page = await api.search(job.query, job.offset);
     cache.delete(job.key);
-    cache.set(job.key, { tracks, until: Date.now() + 300000 });
+    cache.set(job.key, { page, until: Date.now() + 300000 });
     if (cache.size > 100) cache.delete(cache.keys().next().value);
-    return tracks;
+    return page;
   }
 
-  return function search(input, live, alive) {
+  return function search(input, live, alive, offset = 0) {
+    const id = playlistId(input);
     check(
-      typeof input === "string" && input.length <= 160,
+      Number.isSafeInteger(offset) && offset >= 0 &&
+        (id || (offset <= 990 && offset % 10 === 0)),
+      "Invalid result position.",
+    );
+    check(
+      typeof input === "string" && (id || input.length <= 160),
       "Enter up to 160 characters.",
     );
     const query = input.trim().replace(/\s+/g, " ");
     check(
-      query.length >= (live ? 3 : 2),
+      query.length >= (live && !offset ? 3 : 2),
       live
         ? "Type at least three characters."
         : "Enter at least two characters.",
     );
-    const key = query.toLowerCase();
+    const key = id ? `playlist:${id}:${offset}` : `search:${offset}:${query.toLowerCase()}`;
     const hit = cache.get(key);
-    if (hit?.until > Date.now()) return hit.tracks;
+    if (hit?.until > Date.now()) return hit.page;
     const existing = jobs.get(key);
     if (existing) {
       existing.listeners.push(alive);
@@ -71,6 +80,8 @@ export function createSearch(api, beforeSearch) {
       });
     const job = {
       key,
+      id,
+      offset,
       query,
       live,
       listeners: [alive],

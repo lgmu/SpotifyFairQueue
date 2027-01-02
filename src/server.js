@@ -152,6 +152,7 @@ export function build({
         participantCount: p.people.filter((person) => !person.removed).length,
       };
     if (p && (who.host || (result.active && (who.display || u)))) {
+      const observedAt = mock ? lastTick : lastSync;
       // Count surviving requests, including skips omitted from public history.
       const totals = new Map();
       if (showPeople) {
@@ -171,12 +172,12 @@ export function build({
           removed,
         })),
         current:
-          p.current?.playing && !mock && lastSync
+          p.current?.playing && observedAt
             ? {
                 ...p.current,
                 progress: Math.min(
                   p.current.ms,
-                  p.current.progress + Date.now() - lastSync,
+                  p.current.progress + Date.now() - observedAt,
                 ),
               }
             : p.current,
@@ -515,11 +516,14 @@ export function build({
             demoVolume = b.value;
             break;
           }
+          const now = Date.now();
+          if (p.current?.playing)
+            p.current.progress = Math.min(p.current.ms, p.current.progress + now - lastTick);
+          lastTick = now;
           if (a === "next") advance(p, "skipped");
           else if (a === "previous" && p.current) p.current.progress = 0;
           else if (a === "play" && !p.current) advance(p);
           else if (p.current) p.current.playing = a === "play";
-          lastTick = Date.now();
         } else {
           if (commandReadyAt > Date.now())
             await delay(commandReadyAt - Date.now());
@@ -652,8 +656,10 @@ export function build({
           const spotifyPreview = api.preview?.tracks;
           const key = add(p, user.id, await resolve(b.input), spotifyPreview);
           if (mock) {
-            if (!p.current) advance(p);
-            else commit(p);
+            if (!p.current) {
+              advance(p);
+              lastTick = Date.now();
+            } else commit(p);
           }
           const queue = nextUp({ locked: p.locked, queue: order(p), spotifyPreview });
           answer = { ok: true, key, position: queue.findIndex((t) => t.key === key) + 1 };

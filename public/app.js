@@ -301,7 +301,7 @@ function player() {
       : icon("pause") + "Paused";
   const timeline =
     !t.privateSession
-      ? `<progress max="${t.ms}" value="${t.progress || 0}"></progress><div class="times"><span id="elapsed"></span>${time(t.ms)}</div>`
+      ? `<div class="timeline"><progress aria-label="Playback progress" max="${t.ms}" value="${t.progress || 0}"></progress><span></span></div><div class="times"><span id="elapsed"></span>${time(t.ms)}</div>`
       : "";
   return `<section class="player">${cover(t)}
 <div class="details${t?.privateSession ? " private-session" : ""}"><div class="eyebrow">${status}${heart && heart.id === t?.id ? small("heart", "Liked Songs", "heart", t.id, "heart") : ""}</div>
@@ -337,7 +337,7 @@ function refreshPreview(next) {
     heldPreview = heldPreview.slice(1);
 }
 function waitMinutes(ahead) {
-  const elapsed = progress + (playing ? Date.now() - stamp : 0);
+  const elapsed = playbackPosition();
   return Math.ceil(
     (Math.max(0, (state.current?.ms || 0) - elapsed) + ahead) / 60000,
   );
@@ -547,8 +547,8 @@ function patchSections(parent, next) {
       const next = fresh.querySelector("input");
       slider.disabled = next.disabled;
       setVolumeLevel(slider, next.value);
-    } else if (el.matches("progress")) {
-      el.max = fresh.max;
+    } else if (el.matches(".timeline")) {
+      el.firstElementChild.max = fresh.firstElementChild.max;
     } else if (!el.isEqualNode(fresh)) return fresh;
     existing.delete(id);
     return el;
@@ -826,13 +826,44 @@ ${host && !s.mock && !s.device ? setup() : ""}
   updateHeart();
   update();
 }
-function update() {
+function playbackPosition() {
+  return progress + (playing ? performance.now() - stamp : 0);
+}
+function updateTime() {
   const bar = $("progress");
   if (!bar) return;
-  bar.value = progress + (playing ? Date.now() - stamp : 0);
-  $("#elapsed").textContent = time(bar.value);
+  bar.value = playbackPosition();
+  const elapsed = $("#elapsed");
+  const label = time(bar.value);
+  if (elapsed.textContent !== label) elapsed.textContent = label;
+  return bar;
 }
-setInterval(update, 500);
+function update() {
+  const bar = updateTime();
+  if (!bar) return;
+  const fill = bar.nextElementSibling;
+  if (!fill.animate || reducedMotion.matches) {
+    fill.getAnimations?.().forEach((animation) => animation.cancel());
+    fill.hidden = true;
+    return;
+  }
+  fill.hidden = false;
+  let motion = fill.getAnimations()[0];
+  if (!motion || motion.effect.getTiming().duration !== bar.max) {
+    motion?.cancel();
+    motion = fill.animate(
+      [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+      { duration: bar.max, fill: "both" },
+    );
+  }
+  // Ignore small timing differences between consecutive server snapshots.
+  if (!playing || motion.playState !== "running" || Math.abs(motion.currentTime - bar.value) > 100)
+    motion.currentTime = bar.value;
+  if (!playing) motion.pause();
+  else if (bar.value < bar.max && motion.playState !== "running") motion.play();
+}
+reducedMotion.addEventListener("change", update);
+setInterval(updateTime, 500);
 if (guest)
   setInterval(() => {
     const wait = $("#wait-minutes");
@@ -884,7 +915,7 @@ function connect() {
     if ((!state.active || !state.me) && modal.open && guest) modal.close();
     if (!state.active && modal.open && modal.querySelector(".qr-preview")) modal.close();
     syncHeart();
-    stamp = Date.now();
+    stamp = performance.now();
     progress = state.current?.progress || 0;
     playing = state.current?.playing;
     const key = JSON.stringify(state, (k, v) =>
